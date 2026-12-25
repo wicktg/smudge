@@ -11,25 +11,17 @@ interface ConnectModalProps {
 
 const MCP_ENDPOINT = "https://smudgemcp.xyz/mcp";
 
-const CLAUDE_CONFIG = `{
-  "mcpServers": {
-    "smudge": {
-      "url": "${MCP_ENDPOINT}"
-    }
-  }
-}`;
-
 export function ConnectModal({ open, onClose }: ConnectModalProps) {
   const [tab, setTab] = useState<"claude" | "openai">("claude");
-  const [copied, setCopied] = useState<"url" | "json" | null>(null);
+  const [copied, setCopied] = useState(false);
 
   if (!open) return null;
 
-  const handleCopy = async (text: string, kind: "url" | "json") => {
+  const handleCopy = async () => {
     try {
-      await navigator.clipboard.writeText(text);
-      setCopied(kind);
-      setTimeout(() => setCopied(null), 1600);
+      await navigator.clipboard.writeText(MCP_ENDPOINT);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 1600);
     } catch {
       // Fallback ignored in restricted clipboard contexts
     }
@@ -121,10 +113,10 @@ export function ConnectModal({ open, onClose }: ConnectModalProps) {
             </span>
             <button
               type="button"
-              onClick={() => handleCopy(MCP_ENDPOINT, "url")}
+              onClick={handleCopy}
               className="cursor-pointer font-mono text-[11.5px] text-white/80 transition-colors hover:text-white"
             >
-              {copied === "url" ? "Copied" : "Copy"}
+              {copied ? "Copied" : "Copy"}
             </button>
           </div>
 
@@ -133,26 +125,14 @@ export function ConnectModal({ open, onClose }: ConnectModalProps) {
           </div>
         </div>
 
-        {/* Client specific setup */}
+        {/* Native app steps */}
         <div className="mt-4">
           {tab === "claude" ? (
-            <div>
-              <div className="mb-2 flex items-center justify-between">
-                <span className="font-mono text-[11px] uppercase tracking-[0.06em] text-[#6E7692]">
-                  claude_desktop_config.json
-                </span>
-                <button
-                  type="button"
-                  onClick={() => handleCopy(CLAUDE_CONFIG, "json")}
-                  className="cursor-pointer font-mono text-[11.5px] text-white/80 transition-colors hover:text-white"
-                >
-                  {copied === "json" ? "Copied" : "Copy"}
-                </button>
-              </div>
-              <pre className="overflow-x-auto rounded-xl border border-white/[0.1] p-3.5 font-mono text-[12px] leading-[1.6] text-[#B8C0DC]">
-                {CLAUDE_CONFIG}
-              </pre>
-            </div>
+            <ol className="space-y-2 py-1 font-sans text-[13.5px] leading-[1.55] text-[#AEB6D2]">
+              <li>1. Open Claude Settings &rarr; Connectors &rarr; Add custom connector.</li>
+              <li>2. Name the connector Smudge.</li>
+              <li>3. Paste the endpoint URL above and save.</li>
+            </ol>
           ) : (
             <ol className="space-y-2 py-1 font-sans text-[13.5px] leading-[1.55] text-[#AEB6D2]">
               <li>1. Open ChatGPT Settings &rarr; Connectors &rarr; Developer Mode.</li>
@@ -163,10 +143,7 @@ export function ConnectModal({ open, onClose }: ConnectModalProps) {
         </div>
 
         {/* Minimal footer link to wallet setup */}
-        <div className="mt-6 flex items-center justify-between border-t border-white/[0.08] pt-4">
-          <span className="font-mono text-[11.5px] text-[#6E7692]">
-            Ink Chain (57073)
-          </span>
+        <div className="mt-6 flex items-center justify-end border-t border-white/[0.08] pt-4">
           <Link
             href="/session"
             onClick={onClose}
