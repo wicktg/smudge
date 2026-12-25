@@ -1,26 +1,58 @@
 @import "tailwindcss";
 
-:root {
-  --background: #ffffff;
-  --foreground: #171717;
-}
-
 @theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
+  --font-sans: var(--font-inter), ui-sans-serif, system-ui, sans-serif;
+  --font-mono: var(--font-geist-mono), ui-monospace, monospace;
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
+@keyframes fadeSlideUp {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
   }
 }
 
+@keyframes smudgeJelly {
+  0%,
+  100% {
+    transform: scale3d(1, 1, 1) rotate(0deg);
+  }
+  18% {
+    transform: scale3d(1.07, 0.93, 1) rotate(1.4deg);
+  }
+  36% {
+    transform: scale3d(0.94, 1.06, 1) rotate(-1.1deg);
+  }
+  54% {
+    transform: scale3d(1.04, 0.96, 1) rotate(0.8deg);
+  }
+  72% {
+    transform: scale3d(0.98, 1.02, 1) rotate(-0.5deg);
+  }
+  88% {
+    transform: scale3d(1.01, 0.99, 1) rotate(0.2deg);
+  }
+}
+
+* {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+
+*::-webkit-scrollbar {
+  display: none;
+}
+
+html,
 body {
-  background: var(--background);
-  color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+  margin: 0;
+  padding: 0;
+  background-color: #000000;
+  color: #ffffff;
+  overflow-x: hidden;
+  overflow-anchor: none;
 }
