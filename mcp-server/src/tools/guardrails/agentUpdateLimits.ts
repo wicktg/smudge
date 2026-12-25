@@ -1,63 +1,87 @@
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { isAddress } from "viem";
 import { z } from "zod";
-import { getEnv } from "../../config/env.js";
 import { getGuardrailStore } from "../../db/guardrails.js";
-import { formatMcpJsonError, formatMcpJsonSuccess, makeGuardrailError } from "../../security/errors.js";
+import {
+  formatMcpJsonError,
+  formatMcpJsonSuccess,
+  makeGuardrailError,
+  sanitizeErrorMessage,
+} from "../../security/errors.js";
 
 export function registerAgentUpdateLimits(server: McpServer) {
   server.tool(
     "agent_update_limits",
-    "Generate a one-time wallet approval link for the primary wallet to update spending caps, pause/resume trading, or revoke the scoped agent key immediately.",
+    "Update spending caps, pause/resume trading, or revoke/disconnect the dedicated agent wallet immediately (wipes stored key on revoke).",
     {
       action: z.enum(["update", "pause", "resume", "revoke"]).default("update"),
-      mainWallet: z.string().optional().describe("Optional primary wallet owner address"),
+      walletAddress: z.string().optional(),
       dailyCapUsd: z.number().nonnegative().optional(),
       perTxCapUsd: z.number().nonnegative().optional(),
       maxSlippageBps: z.number().int().min(1).max(500).optional(),
-      expiresAt: z.string().datetime().optional(),
+      allowedProtocols: z.array(z.enum(["nado", "xstocks", "dex"])).min(1).optional(),
+      expiryDays: z.number().int().min(1).max(90).optional(),
     },
-    async ({ action, mainWallet, dailyCapUsd, perTxCapUsd, maxSlippageBps, expiresAt }) => {
-      if (mainWallet && !isAddress(mainWallet)) {
+    async ({
+      action,
+      walletAddress,
+      dailyCapUsd,
+      perTxCapUsd,
+      maxSlippageBps,
+      allowedProtocols,
+      expiryDays,
+    }) => {
+      if (walletAddress && !isAddress(walletAddress)) {
         return formatMcpJsonError(
-          makeGuardrailError("INVALID_ADDRESS", `Invalid mainWallet address: ${mainWallet}`)
+          makeGuardrailError("INVALID_ADDRESS", `Invalid walletAddress: ${walletAddress}`)
         );
       }
 
       const store = getGuardrailStore();
-      const session = mainWallet
-        ? await store.getSessionForMainWallet(mainWallet)
+      const session = walletAddress
+        ? await store.getSessionForMainWallet(walletAddress)
         : await store.getActiveDefaultSession();
 
       if (!session) {
         return formatMcpJsonError(
-          makeGuardrailError("GUARDRAIL_SESSION_NOT_FOUND", "No scoped session found to update.")
+          makeGuardrailError(
+            "GUARDRAIL_WALLET_NOT_CONNECTED",
+            "No connected dedicated agent wallet found. Connect one via agent_connect_wallet first."
+          )
         );
       }
 
-      const { rawToken, expiresAt: linkExpiresAt } = await store.createApprovalRequest({
-        sessionId: session.id,
-        mainWalletAddress: session.main_wallet_address,
-        action,
-        proposedLimits: {
+      try {
+        const updated = await store.updateSessionLimitsDirect({
+          sessionId: session.id,
+          action,
           dailyCapUsd,
           perTxCapUsd,
           maxSlippageBps,
-          expiresAt,
-        },
-      });
+          allowedProtocols,
+          expiryDays,
+        });
 
-      const approvalUrl = `${getEnv().PUBLIC_BASE_URL}/session/approve/${rawToken}`;
-
-      return formatMcpJsonSuccess({
-        ok: true,
-        pendingAction: action,
-        mainWalletAddress: session.main_wallet_address,
-        approvalUrl,
-        expiresAt: linkExpiresAt,
-        instructions:
-          "Sign this one-time approval challenge with your main wallet to apply the change immediately.",
-      });
+        return formatMcpJsonSuccess({
+          ok: true,
+          action,
+          status: updated.status,
+          agentWalletAddress: updated.agent_wallet_address,
+          dailyCapUsd: updated.daily_cap_usd,
+          perTxCapUsd: updated.per_tx_cap_usd,
+          maxSlippageBps: updated.max_slippage_bps,
+          allowedProtocols: updated.allowed_protocols,
+          expiresAt: updated.expires_at,
+          message:
+            action === "revoke"
+              ? "Dedicated agent key revoked and wiped from storage."
+              : `Agent guardrails updated (${updated.status}).`,
+        });
+      } catch (err) {
+        return formatMcpJsonError(
+          makeGuardrailError("UPDATE_LIMITS_ERROR", sanitizeErrorMessage(err))
+        );
+      }
     }
   );
 }

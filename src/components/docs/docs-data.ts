@@ -51,14 +51,14 @@ export const DOC_PAGES: ReadonlyArray<DocPageMeta> = [
   },
   {
     id: "security",
-    title: "Security & Scoped Autonomy",
-    sidebarTitle: "Security & Scoped Autonomy",
+    title: "Security & Dedicated Wallets",
+    sidebarTitle: "Security & Dedicated Wallets",
     subtitle:
-      "Keep primary keys isolated while delegating bounded execution through one-time session signing.",
-    keywords: ["security", "scoped autonomy", "private key", "caps", "revoke", "expiry"],
+      "Isolate primary funds completely by generating a fresh dedicated agent wallet with hard Supabase spending caps.",
+    keywords: ["security", "dedicated wallet", "burner", "primary wallet", "caps", "revoke", "expiry"],
     headings: [
-      { id: "key-isolation", label: "Zero primary key exposure", level: 2 },
-      { id: "session-key-lifecycle", label: "Session key lifecycle", level: 2 },
+      { id: "key-isolation", label: "Never use your primary wallet", level: 2 },
+      { id: "session-key-lifecycle", label: "Dedicated wallet lifecycle", level: 2 },
       { id: "guardrail-enforcement", label: "On-chain guardrail enforcement", level: 2 },
       { id: "instant-revocation", label: "Instant revocation", level: 2 },
     ],
@@ -68,9 +68,10 @@ export const DOC_PAGES: ReadonlyArray<DocPageMeta> = [
     title: "MCP Tool Reference",
     sidebarTitle: "MCP Tool Reference",
     subtitle:
-      "Schemas, arguments, and structured JSON responses for every tool exposed by Smudge MCP.",
+      "Schemas, arguments, and structured JSON responses for all 9 tools exposed by Smudge MCP.",
     keywords: [
       "tools",
+      "agent_connect_wallet",
       "ink_get_balances",
       "nado_get_markets",
       "ink_get_positions",
@@ -83,7 +84,7 @@ export const DOC_PAGES: ReadonlyArray<DocPageMeta> = [
     headings: [
       { id: "tool-matrix", label: "Tool summary", level: 2 },
       { id: "read-only-tools", label: "Read-only tools", level: 2 },
-      { id: "guardrail-tools", label: "Guardrail tools", level: 2 },
+      { id: "guardrail-tools", label: "Wallet & guardrail tools", level: 2 },
       { id: "execution-tools", label: "Execution tools", level: 2 },
     ],
   },

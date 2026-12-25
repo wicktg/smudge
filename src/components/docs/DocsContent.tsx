@@ -68,9 +68,7 @@ export function DocsContent({ pageId }: { pageId: DocPageId }) {
             </li>
           </ul>
           <p className="font-sans text-[14.5px] leading-[1.7] text-[#C8CFE8]">
-            Smudge resolves this with <strong className="font-medium text-white">Scoped Autonomy</strong>:
-            one initial signature provisions an isolated agent session key constrained by hard
-            limits enforced below the AI layer.
+            Smudge resolves this using a <strong className="font-medium text-white">user-generated dedicated agent wallet</strong>: you create a fresh burner wallet yourself, fund it only with working trading capital, and give your AI client strictly bounded execution power enforced below the LLM layer.
           </p>
 
           <SectionHeading id="architecture">High-level architecture</SectionHeading>
@@ -97,9 +95,9 @@ export function DocsContent({ pageId }: { pageId: DocPageId }) {
             <CopyButton text="https://smudgemcp.xyz/mcp" label="Copy URL" />
           </div>
 
-          <Callout type="tip" title="Read tools work immediately">
-            Read-only market and balance queries work right after connecting the MCP URL. A scoped
-            agent key is only needed when you enable autonomous swaps or order placement.
+          <Callout type="warning" title="Never use your primary wallet">
+            Always generate a fresh, dedicated burner wallet in MetaMask, Rabby, or a local script
+            for Smudge. Never enter or expose your primary wallet or cold storage private key.
           </Callout>
 
           <SectionHeading id="client-setup">Client setup</SectionHeading>
@@ -110,18 +108,18 @@ export function DocsContent({ pageId }: { pageId: DocPageId }) {
 
           <SectionHeading id="starter-prompts">Starter prompts to test</SectionHeading>
           <p className="mb-4 font-sans text-[14.5px] leading-[1.7] text-[#C8CFE8]">
-            Verify connectivity right away with any of these three prompts:
+            Connect your dedicated burner wallet and verify live Ink telemetry with these prompts:
           </p>
 
           <CodeBlock
-            title="1. Inspect balances and live markets"
+            title="1. Connect your dedicated burner wallet"
             language="text"
-            code="Check my ETH and USDG balances on Ink Chain (57073) and pull live Nado market prices and funding rates."
+            code="Connect my dedicated Ink trading wallet 0x<DEDICATED_BURNER_PRIVATE_KEY> using agent_connect_wallet with a $500 daily cap, $250 per-tx cap, and 50 bps max slippage."
           />
           <CodeBlock
-            title="2. Verify active session guardrails"
+            title="2. Inspect balances and live Nado markets"
             language="text"
-            code="Call agent_get_status and show my remaining daily spend cap, approved protocols, and key expiration timestamp."
+            code="Check my agent wallet balances on Ink Chain (57073) and pull live Nado market prices and funding rates."
           />
           <CodeBlock
             title="3. Route a bounded swap"
@@ -134,45 +132,45 @@ export function DocsContent({ pageId }: { pageId: DocPageId }) {
     case "security":
       return (
         <div>
-          <SectionHeading id="key-isolation">Zero primary key exposure</SectionHeading>
+          <SectionHeading id="key-isolation">Never use your primary wallet</SectionHeading>
           <p className="mb-4 font-sans text-[14.5px] leading-[1.7] text-[#C8CFE8]">
-            Smudge never requests, receives, or stores your primary wallet seed phrase or private
-            key. Neither the LLM context window nor the MCP server ever holds raw signing material
-            for your main account.
+            Smudge is built around isolated burner wallets generated directly by you. Never share
+            or pass the private key or seed phrase of your primary wallet or hardware vault to
+            Claude, ChatGPT, or any chatbot. Create a brand-new account solely for AI trading and
+            fund it only with working capital you are comfortable allocating.
           </p>
 
-          <Callout type="info" title="Architectural boundary">
-            The model only sees structured tool schemas and sanitized execution summaries. All
-            private signing keys stay isolated inside your wallet or scoped session vault.
+          <Callout type="warning" title="Primary wallet isolation rule">
+            Always create a fresh dedicated wallet for Smudge MCP. Treat the funds deposited into
+            that agent wallet as your hard ceiling.
           </Callout>
 
-          <SectionHeading id="session-key-lifecycle">Session key lifecycle</SectionHeading>
+          <SectionHeading id="session-key-lifecycle">Dedicated wallet lifecycle</SectionHeading>
           <p className="mb-3 font-sans text-[14.5px] leading-[1.7] text-[#C8CFE8]">
-            Autonomous execution relies on a dedicated, single-purpose session/agent key generated
-            from one explicit wallet signature:
+            You stay in control of when and how your dedicated agent wallet can execute:
           </p>
           <DocTable
-            headers={["Stage", "Action", "Authority"]}
+            headers={["Stage", "Action", "Storage & Custody"]}
             rows={[
               [
-                <span key="s1" className="font-mono text-white">1. Provision</span>,
-                "Generate scoped key pair with policy bounds via approval link",
-                "Main wallet (1 signature)",
+                <span key="s1" className="font-mono text-white">1. Generate</span>,
+                "Create a fresh EVM wallet yourself and fund it with working ETH/USDG on Ink",
+                "Self-custodied by you",
               ],
               [
-                <span key="s2" className="font-mono text-white">2. Execute</span>,
-                "Sign swaps and Nado orders strictly within active rules",
-                "Scoped agent key",
+                <span key="s2" className="font-mono text-white">2. Connect</span>,
+                "Connect that dedicated key via agent_connect_wallet with hard USD spend limits",
+                "AES-256-GCM encrypted in Supabase",
               ],
               [
-                <span key="s3" className="font-mono text-white">3. Modify</span>,
-                "Raise/lower spend caps or toggle pause via agent_update_limits",
-                "Main wallet approval",
+                <span key="s3" className="font-mono text-white">3. Execute</span>,
+                "Sign swaps and Nado orders strictly within daily caps and allowlists",
+                "Ephemeral in-memory decrypt per tx",
               ],
               [
-                <span key="s4" className="font-mono text-white">4. Expire / Revoke</span>,
-                "Terminate agent permissions permanently on-chain",
-                "Main wallet or TTL expiry",
+                <span key="s4" className="font-mono text-white">4. Revoke</span>,
+                "Call agent_update_limits with action: revoke to pause or wipe key immediately",
+                "Key overwritten in DB immediately",
               ],
             ]}
           />
@@ -180,8 +178,8 @@ export function DocsContent({ pageId }: { pageId: DocPageId }) {
           <SectionHeading id="guardrail-enforcement">On-chain guardrail enforcement</SectionHeading>
           <p className="mb-3 font-sans text-[14.5px] leading-[1.7] text-[#C8CFE8]">
             If an AI model hallucinates parameters, misreads a prompt, or attempts an out-of-policy
-            destination address, the request is rejected before settlement. Every session key enforces
-            four independent bounds:
+            destination address, the request is rejected before signing. Every connected agent
+            wallet enforces four independent bounds:
           </p>
           <ul className="mb-5 list-disc space-y-2 pl-5 font-sans text-[14.5px] leading-[1.65] text-[#C8CFE8]">
             <li>
@@ -200,17 +198,16 @@ export function DocsContent({ pageId }: { pageId: DocPageId }) {
               reject fills exceeding your configured basis-point tolerance.
             </li>
             <li>
-              <strong className="font-medium text-white">Expiry windows:</strong> Keys automatically
-              invalidate after their TTL (for example 24h, 7d, or 30d).
+              <strong className="font-medium text-white">Expiry windows:</strong> Sessions expire
+              automatically after their TTL (for example 7d or 30d).
             </li>
           </ul>
 
           <SectionHeading id="instant-revocation">Instant revocation</SectionHeading>
-          <Callout type="warning" title="Emergency pause and revoke">
-            You can pause trading or permanently revoke an agent key at any time by prompting{" "}
+          <Callout type="warning" title="Emergency pause and wipe">
+            You can pause trading or wipe your stored burner key at any time by prompting{" "}
             <span className="font-mono text-[13px] text-white">agent_update_limits</span> with{" "}
-            <span className="font-mono text-[13px] text-white">action: &quot;revoke&quot;</span> and
-            confirming the one-time approval link from your main wallet.
+            <span className="font-mono text-[13px] text-white">action: &quot;revoke&quot;</span>.
           </Callout>
         </div>
       );
@@ -247,6 +244,12 @@ export function DocsContent({ pageId }: { pageId: DocPageId }) {
                 "Inspect open perpetual/spot positions, entry prices, PnL, and liquidation levels.",
               ],
               [
+                <code key="t0" className="font-mono text-[12.5px] text-[#B3C7FF]">agent_connect_wallet</code>,
+                "Guardrails",
+                "DB Store",
+                "Connect a user-generated dedicated burner wallet with hard caps (never primary wallet).",
+              ],
+              [
                 <code key="t4" className="font-mono text-[12.5px] text-[#B3C7FF]">agent_get_status</code>,
                 "Guardrails",
                 "No",
@@ -255,8 +258,8 @@ export function DocsContent({ pageId }: { pageId: DocPageId }) {
               [
                 <code key="t5" className="font-mono text-[12.5px] text-[#B3C7FF]">agent_update_limits</code>,
                 "Guardrails",
-                "Approval Link",
-                "Generate one-time wallet link to update caps, pause, or revoke the agent key.",
+                "DB Store",
+                "Update caps, pause/resume trading, or wipe the stored agent key immediately.",
               ],
               [
                 <code key="t6" className="font-mono text-[12.5px] text-[#B3C7FF]">execute_swap</code>,
@@ -359,11 +362,36 @@ export function DocsContent({ pageId }: { pageId: DocPageId }) {
 }`}
           />
 
-          <SectionHeading id="guardrail-tools">Guardrail tools</SectionHeading>
+          <SectionHeading id="guardrail-tools">Wallet &amp; guardrail tools</SectionHeading>
+
+          <SectionHeading id="agent_connect_wallet" level={3}>agent_connect_wallet</SectionHeading>
+          <p className="font-sans text-[14px] leading-[1.65] text-[#C8CFE8]">
+            Encrypts and binds a fresh, user-generated dedicated burner wallet key with strict spend
+            caps in Supabase. Never use your primary wallet.
+          </p>
+          <CodeBlock
+            title="agent_connect_wallet · Input & Response"
+            language="json"
+            code={`// Input
+{
+  "privateKey": "0x<DEDICATED_BURNER_PRIVATE_KEY>",
+  "dailyCapUsd": 500,
+  "perTxCapUsd": 250,
+  "maxSlippageBps": 50
+}
+
+// Response
+{
+  "ok": true,
+  "status": "active",
+  "agentWalletAddress": "0x71C...9A42",
+  "dailyCapUsd": 500
+}`}
+          />
 
           <SectionHeading id="agent_get_status" level={3}>agent_get_status</SectionHeading>
           <p className="font-sans text-[14px] leading-[1.65] text-[#C8CFE8]">
-            Inspects the active session key policy, including remaining daily cap and expiry time.
+            Inspects the connected dedicated wallet policy, including remaining daily cap and expiry time.
           </p>
           <CodeBlock
             title="agent_get_status · Input & Response"
@@ -373,36 +401,36 @@ export function DocsContent({ pageId }: { pageId: DocPageId }) {
 
 // Response
 {
-  "active": true,
-  "paused": false,
+  "status": "active",
+  "agentWalletAddress": "0x71C...9A42",
   "dailyCapUsd": 500,
   "remainingDailyUsd": 250,
   "maxSlippageBps": 50,
-  "approvedProtocols": ["nado", "xstocks"],
-  "expiresAt": "2027-01-01T00:00:00Z"
+  "allowedProtocols": ["nado", "xstocks", "dex"],
+  "expiresAt": "2027-01-25T00:00:00Z"
 }`}
           />
 
           <SectionHeading id="agent_update_limits" level={3}>agent_update_limits</SectionHeading>
           <p className="font-sans text-[14px] leading-[1.65] text-[#C8CFE8]">
-            Returns a single-use approval link for the primary wallet to modify caps, pause, or
-            revoke execution authority.
+            Modifies caps, pauses or resumes trading, or revokes and wipes the stored agent key.
           </p>
           <CodeBlock
             title="agent_update_limits · Input & Response"
             language="json"
             code={`// Input
 {
-  "action": "update", // "update" | "pause" | "revoke"
+  "action": "update", // "update" | "pause" | "resume" | "revoke"
   "dailyCapUsd": 750,
   "maxSlippageBps": 40
 }
 
 // Response
 {
-  "approvalUrl": "https://smudgemcp.xyz/session/approve/8f2a...c19",
-  "expiresInSeconds": 300,
-  "pendingAction": "update"
+  "ok": true,
+  "action": "update",
+  "status": "active",
+  "dailyCapUsd": 750
 }`}
           />
 
@@ -626,9 +654,8 @@ export function DocsContent({ pageId }: { pageId: DocPageId }) {
                 Ask your AI client to run{" "}
                 <span className="font-mono text-[13px] text-white">agent_update_limits</span> with{" "}
                 <span className="font-mono text-[13px] text-white">action: &quot;pause&quot;</span>{" "}
-                or <span className="font-mono text-[13px] text-white">&quot;revoke&quot;</span>, then
-                sign the generated approval link using your main wallet. Revocation takes effect
-                immediately on-chain.
+                or <span className="font-mono text-[13px] text-white">&quot;revoke&quot;</span>.
+                Revoking wipes the encrypted key in Supabase and immediately blocks execution.
               </p>
             </div>
           </div>

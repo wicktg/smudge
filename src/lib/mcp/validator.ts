@@ -1,8 +1,7 @@
 import { isAddress } from "viem";
-import { PRODUCTION_BASE_URL } from "./config";
 import {
   getActiveDefaultSession,
-  getSessionForMainWallet,
+  getSessionForWallet,
   getSupabaseClient,
   logAuditEvent,
   reserveDailySpend,
@@ -51,7 +50,7 @@ export function assertNoPrivateKeyFields(input: Record<string, unknown>): Guardr
     if (forbiddenKeys.includes(key)) {
       return makeGuardrailError(
         "SECURITY_FORBIDDEN_KEY_INPUT",
-        "Primary wallet private keys and seed phrases are never accepted by Smudge MCP."
+        "Connect your dedicated burner wallet once via agent_connect_wallet rather than passing keys into execution tools."
       );
     }
     const val = input[key];
@@ -108,11 +107,10 @@ export async function validateAndReserveExecution(params: {
   }
 
   const session = params.mainWallet
-    ? await getSessionForMainWallet(params.mainWallet)
+    ? await getSessionForWallet(params.mainWallet)
     : await getActiveDefaultSession();
 
   if (!session) {
-    const setupUrl = `${params.baseUrl ?? PRODUCTION_BASE_URL}/session`;
     await logAuditEvent({
       sessionId: null,
       toolName: params.toolName,
@@ -120,15 +118,14 @@ export async function validateAndReserveExecution(params: {
       usdAmount: params.usdAmount,
       slippageBps: params.slippageBps ?? undefined,
       decision: "blocked",
-      blockReason: "GUARDRAIL_SESSION_NOT_FOUND",
+      blockReason: "GUARDRAIL_WALLET_NOT_CONNECTED",
     });
 
     return {
       ok: false,
       error: makeGuardrailError(
-        "GUARDRAIL_SESSION_NOT_FOUND",
-        `No active scoped session found. Create one cleanly in your browser at ${setupUrl}`,
-        { setupUrl }
+        "GUARDRAIL_WALLET_NOT_CONNECTED",
+        "No dedicated agent wallet connected yet. Generate a fresh wallet yourself (never use your primary wallet) and connect it with agent_connect_wallet."
       ),
     };
   }

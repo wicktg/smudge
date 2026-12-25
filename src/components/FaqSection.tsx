@@ -14,19 +14,19 @@ const FAQS: ReadonlyArray<FaqItem> = [
       "Smudge is a Model Context Protocol (MCP) server built for Ink Chain (57073). It lets you check markets, manage positions, and execute trades directly from Claude or ChatGPT using plain English.",
   },
   {
-    question: "Does Smudge have access to my main wallet\u2019s private key?",
+    question: "Should I ever use my primary wallet?",
     answer:
-      "No. Your main wallet\u2019s private key is not shared with Claude, ChatGPT, or Smudge. You stay in control of your primary funds through a scoped agent key with strict limits, or by approving transactions directly.",
+      "No. Never share or connect your primary wallet or cold storage key. Generate a fresh, dedicated burner wallet yourself, fund it only with working trading capital, and connect that key to Claude or ChatGPT.",
   },
   {
-    question: "How does Scoped Autonomy work?",
+    question: "How does Scoped Autonomy protect my dedicated agent wallet?",
     answer:
-      "You sign once to create a dedicated session/agent key with rules you define, such as a daily spending cap, allowed protocols (like Nado or xStocks), and an expiry time. Within those limits, your agent can execute trades without repeated wallet popups.",
+      "Even on your dedicated agent wallet, Smudge enforces hard daily USD spending caps, per-transaction caps, approved protocol allowlists (Nado, xStocks), slippage bounds, and expiry windows in Supabase before any transaction is signed.",
   },
   {
     question: "What happens if the AI hallucinates or gets a prompt wrong?",
     answer:
-      "Any transaction outside your approved contracts, slippage tolerance, or spending cap is automatically blocked on-chain. For extra safety, you can pause or revoke your agent key at any time using agent_update_limits.",
+      "Any transaction outside your approved contracts, slippage tolerance, or spending cap is automatically blocked before execution. You can also pause trading or wipe the key anytime with agent_update_limits.",
   },
   {
     question: "Which AI clients are supported?",

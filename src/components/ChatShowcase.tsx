@@ -14,17 +14,17 @@ interface ChatTurn {
 const CHAT_TURNS: ReadonlyArray<ChatTurn> = [
   {
     id: "setup",
-    userPrompt: "Set up Smudge on Ink with a $500 daily cap",
-    claudeIntro: "Spinning up a scoped agent key with a hard $500 daily spend limit.",
-    toolLabel: "Used Smudge MCP · agent_update_limits",
-    claudeResult: "Guardrails active. Your main wallet stays untouched.",
+    userPrompt: "Connect my dedicated agent wallet with a $500 daily cap",
+    claudeIntro: "Connecting your dedicated burner wallet with a hard $500 daily limit.",
+    toolLabel: "Used Smudge MCP · agent_connect_wallet",
+    claudeResult: "Agent wallet active. Your primary wallet is never touched.",
   },
   {
     id: "markets",
     userPrompt: "Check my USDG balance and live Nado prices",
     claudeIntro: "Checking your Ink wallet balances and live Nado market feeds.",
     toolLabel: "Used Smudge MCP · ink_get_balances & nado_get_markets",
-    claudeResult: "You hold 1,420 USDG. ETH is $3,418.20 and wSPYx is $594.10.",
+    claudeResult: "You hold 1,420 USDG. ETH-PERP is $1,587.71 and wSPYx is $746.80.",
   },
   {
     id: "swap",

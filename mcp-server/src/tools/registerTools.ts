@@ -1,6 +1,7 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { registerNadoPlaceOrder } from "./execution/nadoPlaceOrder.js";
 import { registerExecuteSwap } from "./execution/executeSwap.js";
+import { registerAgentConnectWallet } from "./guardrails/agentConnectWallet.js";
 import { registerAgentGetStatus } from "./guardrails/agentGetStatus.js";
 import { registerAgentUpdateLimits } from "./guardrails/agentUpdateLimits.js";
 import { registerInkGetBalances } from "./read/inkGetBalances.js";
@@ -20,7 +21,8 @@ export function createSmudgeMcpServer(): McpServer {
   registerInkGetPositions(server);
   registerTxStatus(server);
 
-  // Guardrail tools
+  // Wallet & Guardrail tools
+  registerAgentConnectWallet(server);
   registerAgentGetStatus(server);
   registerAgentUpdateLimits(server);
 

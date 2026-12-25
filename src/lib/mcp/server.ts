@@ -6,10 +6,11 @@ import { sanitizeErrorMessage } from "./crypto";
 import { executeInkSwap, fetchInkTxStatus, fetchInkWalletBalances } from "./ink";
 import { executeNadoOrder, fetchInkPositions, fetchNadoMarkets } from "./nado";
 import {
-  createApprovalRequest,
+  connectDedicatedWalletSession,
   getActiveDefaultSession,
-  getSessionForMainWallet,
+  getSessionForWallet,
   getSupabaseClient,
+  updateSessionLimits,
 } from "./supabase";
 import {
   assertNoPrivateKeyFields,
@@ -27,12 +28,11 @@ export function createSmudgeMcpServer(baseUrl: string): McpServer {
   // 1. ink_get_balances
   server.tool(
     "ink_get_balances",
-    "Fetch ETH, USDG, and ERC-20 balances on Ink Chain (57073) for the main or scoped agent wallet.",
+    "Fetch ETH, USDG, and ERC-20 balances on Ink Chain (57073) for your connected dedicated agent wallet or any explicit 0x address.",
     {
-      wallet: z.enum(["main", "agent"]).default("agent"),
       address: z.string().optional().describe("Optional explicit 0x Ink wallet address"),
     },
-    async ({ wallet, address }) => {
+    async ({ address }) => {
       try {
         let targetAddress = address;
         if (!targetAddress) {
@@ -40,14 +40,12 @@ export function createSmudgeMcpServer(baseUrl: string): McpServer {
           if (!session) {
             return formatMcpJsonError(
               makeGuardrailError(
-                "GUARDRAIL_SESSION_NOT_FOUND",
-                `No active scoped session found. Create one at ${baseUrl}/session or pass an explicit 0x address.`,
-                { setupUrl: `${baseUrl}/session` }
+                "GUARDRAIL_WALLET_NOT_CONNECTED",
+                "No dedicated agent wallet connected yet. Connect a fresh burner wallet via agent_connect_wallet or pass an explicit 0x address."
               )
             );
           }
-          targetAddress =
-            wallet === "main" ? session.main_wallet_address : session.agent_wallet_address;
+          targetAddress = session.agent_wallet_address;
         }
         if (!isAddress(targetAddress)) {
           return formatMcpJsonError(
@@ -91,10 +89,9 @@ export function createSmudgeMcpServer(baseUrl: string): McpServer {
     "ink_get_positions",
     "Inspect open perpetual and spot positions, entry prices, unrealized PnL, and subaccount state on Nado / Ink Chain (57073).",
     {
-      wallet: z.enum(["main", "agent"]).default("agent"),
       address: z.string().optional().describe("Optional explicit 0x wallet address"),
     },
-    async ({ wallet, address }) => {
+    async ({ address }) => {
       try {
         let target = address;
         if (!target) {
@@ -102,13 +99,12 @@ export function createSmudgeMcpServer(baseUrl: string): McpServer {
           if (!session) {
             return formatMcpJsonError(
               makeGuardrailError(
-                "GUARDRAIL_SESSION_NOT_FOUND",
-                `No active scoped session found. Create one at ${baseUrl}/session or pass an explicit 0x address.`,
-                { setupUrl: `${baseUrl}/session` }
+                "GUARDRAIL_WALLET_NOT_CONNECTED",
+                "No dedicated agent wallet connected yet. Connect a fresh burner wallet via agent_connect_wallet or pass an explicit 0x address."
               )
             );
           }
-          target = wallet === "main" ? session.main_wallet_address : session.agent_wallet_address;
+          target = session.agent_wallet_address;
         }
         if (!isAddress(target)) {
           return formatMcpJsonError(
@@ -143,14 +139,33 @@ export function createSmudgeMcpServer(baseUrl: string): McpServer {
     }
   );
 
-  // 5. agent_get_status
+  // 5. agent_connect_wallet
   server.tool(
-    "agent_get_status",
-    "Inspect the active scoped agent key remaining daily USD cap, allowlisted contracts, and expiry.",
+    "agent_connect_wallet",
+    "Connect a user-generated, dedicated burner/trading wallet key with hard USD spending limits so your AI client can execute on Ink Chain (57073). WARNING: NEVER pass your primary wallet or cold storage key; generate a fresh wallet solely for agent trading.",
     {
-      mainWallet: z.string().optional().describe("Optional primary wallet owner address"),
+      privateKey: z
+        .string()
+        .describe(
+          "DEDICATED BURNER WALLET PRIVATE KEY ONLY (0x + 64 hex chars). NEVER use your primary wallet private key."
+        ),
+      dailyCapUsd: z.number().min(1).max(100000).default(500),
+      perTxCapUsd: z.number().min(1).max(50000).default(250),
+      maxSlippageBps: z.number().int().min(1).max(500).default(50),
+      allowedProtocols: z
+        .array(z.enum(["nado", "xstocks", "dex"]))
+        .min(1)
+        .default(["nado", "xstocks", "dex"]),
+      expiryDays: z.number().int().min(1).max(90).default(30),
     },
-    async ({ mainWallet }) => {
+    async ({
+      privateKey,
+      dailyCapUsd,
+      perTxCapUsd,
+      maxSlippageBps,
+      allowedProtocols,
+      expiryDays,
+    }) => {
       if (!getSupabaseClient()) {
         return formatMcpJsonError(
           makeGuardrailError(
@@ -159,21 +174,77 @@ export function createSmudgeMcpServer(baseUrl: string): McpServer {
           )
         );
       }
-      if (mainWallet && !isAddress(mainWallet)) {
+      const cleanKey = privateKey.trim();
+      if (!/^0x[0-9a-fA-F]{64}$/.test(cleanKey)) {
         return formatMcpJsonError(
-          makeGuardrailError("INVALID_ADDRESS", `Invalid mainWallet address: ${mainWallet}`)
+          makeGuardrailError(
+            "INVALID_PRIVATE_KEY",
+            "Provide a valid 0x-prefixed 64-hex private key generated for a dedicated agent wallet."
+          )
         );
       }
-      const session = mainWallet
-        ? await getSessionForMainWallet(mainWallet)
+
+      try {
+        const session = await connectDedicatedWalletSession({
+          agentPrivateKey: cleanKey as Hex,
+          dailyCapUsd,
+          perTxCapUsd,
+          maxSlippageBps,
+          allowedProtocols,
+          expiryDays,
+        });
+
+        return formatMcpJsonSuccess({
+          ok: true,
+          chainId: INK_CHAIN_ID,
+          status: session.status,
+          agentWalletAddress: session.agent_wallet_address,
+          dailyCapUsd: session.daily_cap_usd,
+          perTxCapUsd: session.per_tx_cap_usd,
+          maxSlippageBps: session.max_slippage_bps,
+          allowedProtocols: session.allowed_protocols,
+          expiresAt: session.expires_at,
+          securityWarning:
+            "Encrypted and active. Only fund this dedicated address with capital intended for autonomous agent trading. Never use your primary wallet.",
+        });
+      } catch (err) {
+        return formatMcpJsonError(
+          makeGuardrailError("CONNECT_WALLET_ERROR", sanitizeErrorMessage(err))
+        );
+      }
+    }
+  );
+
+  // 6. agent_get_status
+  server.tool(
+    "agent_get_status",
+    "Inspect the connected dedicated agent wallet address, remaining daily USD cap, allowlisted contracts, and expiry.",
+    {
+      walletAddress: z.string().optional().describe("Optional connected agent wallet address"),
+    },
+    async ({ walletAddress }) => {
+      if (!getSupabaseClient()) {
+        return formatMcpJsonError(
+          makeGuardrailError(
+            "GUARDRAIL_SUPABASE_NOT_CONFIGURED",
+            "Supabase credentials are not configured on this deployment."
+          )
+        );
+      }
+      if (walletAddress && !isAddress(walletAddress)) {
+        return formatMcpJsonError(
+          makeGuardrailError("INVALID_ADDRESS", `Invalid walletAddress: ${walletAddress}`)
+        );
+      }
+      const session = walletAddress
+        ? await getSessionForWallet(walletAddress)
         : await getActiveDefaultSession();
 
       if (!session) {
         return formatMcpJsonError(
           makeGuardrailError(
-            "GUARDRAIL_SESSION_NOT_FOUND",
-            `No scoped session found. Create one in your browser at ${baseUrl}/session`,
-            { setupUrl: `${baseUrl}/session` }
+            "GUARDRAIL_WALLET_NOT_CONNECTED",
+            "No dedicated agent wallet is currently connected. Generate a fresh wallet yourself (never your primary wallet) and connect it with agent_connect_wallet."
           )
         );
       }
@@ -184,7 +255,6 @@ export function createSmudgeMcpServer(baseUrl: string): McpServer {
         chainId: INK_CHAIN_ID,
         sessionId: session.id,
         status: session.status,
-        mainWalletAddress: session.main_wallet_address,
         agentWalletAddress: session.agent_wallet_address,
         dailyCapUsd: session.daily_cap_usd,
         dailySpentUsd: session.daily_spent_usd,
@@ -195,24 +265,32 @@ export function createSmudgeMcpServer(baseUrl: string): McpServer {
         allowedContracts: session.allowed_contracts,
         spendWindowResetAt: session.spend_window_reset_at,
         expiresAt: session.expires_at,
-        manageUrl: `${baseUrl}/session`,
       });
     }
   );
 
-  // 6. agent_update_limits
+  // 7. agent_update_limits
   server.tool(
     "agent_update_limits",
-    "Generate a one-time wallet approval link to update caps, pause/resume trading, or revoke the scoped agent key immediately.",
+    "Update spending caps, pause/resume trading, or revoke/disconnect the dedicated agent wallet immediately (wipes stored key on revoke).",
     {
       action: z.enum(["update", "pause", "resume", "revoke"]).default("update"),
-      mainWallet: z.string().optional(),
+      walletAddress: z.string().optional(),
       dailyCapUsd: z.number().nonnegative().optional(),
       perTxCapUsd: z.number().nonnegative().optional(),
       maxSlippageBps: z.number().int().min(1).max(500).optional(),
-      expiresAt: z.string().datetime().optional(),
+      allowedProtocols: z.array(z.enum(["nado", "xstocks", "dex"])).min(1).optional(),
+      expiryDays: z.number().int().min(1).max(90).optional(),
     },
-    async ({ action, mainWallet, dailyCapUsd, perTxCapUsd, maxSlippageBps, expiresAt }) => {
+    async ({
+      action,
+      walletAddress,
+      dailyCapUsd,
+      perTxCapUsd,
+      maxSlippageBps,
+      allowedProtocols,
+      expiryDays,
+    }) => {
       if (!getSupabaseClient()) {
         return formatMcpJsonError(
           makeGuardrailError(
@@ -221,62 +299,91 @@ export function createSmudgeMcpServer(baseUrl: string): McpServer {
           )
         );
       }
-      if (mainWallet && !isAddress(mainWallet)) {
+      if (walletAddress && !isAddress(walletAddress)) {
         return formatMcpJsonError(
-          makeGuardrailError("INVALID_ADDRESS", `Invalid mainWallet address: ${mainWallet}`)
+          makeGuardrailError("INVALID_ADDRESS", `Invalid walletAddress: ${walletAddress}`)
         );
       }
 
-      const session = mainWallet
-        ? await getSessionForMainWallet(mainWallet)
+      const session = walletAddress
+        ? await getSessionForWallet(walletAddress)
         : await getActiveDefaultSession();
 
       if (!session) {
-        return formatMcpJsonSuccess({
-          ok: true,
-          action: "setup_required",
-          setupUrl: `${baseUrl}/session`,
-          instructions:
-            "No scoped agent session exists yet. Open setupUrl in your browser, connect your main wallet, set your caps, and sign once to provision your agent key.",
-        });
+        return formatMcpJsonError(
+          makeGuardrailError(
+            "GUARDRAIL_WALLET_NOT_CONNECTED",
+            "No connected dedicated agent wallet found. Connect one via agent_connect_wallet first."
+          )
+        );
       }
 
-      const { rawToken, expiresAt: linkExpiresAt } = await createApprovalRequest({
-        sessionId: session.id,
-        mainWalletAddress: session.main_wallet_address,
-        action,
-        proposedLimits: { dailyCapUsd, perTxCapUsd, maxSlippageBps, expiresAt },
-      });
+      try {
+        const updated = await updateSessionLimits({
+          sessionId: session.id,
+          action,
+          dailyCapUsd,
+          perTxCapUsd,
+          maxSlippageBps,
+          allowedProtocols,
+          expiryDays,
+        });
 
-      return formatMcpJsonSuccess({
-        ok: true,
-        pendingAction: action,
-        mainWalletAddress: session.main_wallet_address,
-        approvalUrl: `${baseUrl}/session/approve/${rawToken}`,
-        expiresAt: linkExpiresAt,
-        instructions:
-          "Open approvalUrl in your browser and sign the EIP-191 prompt with your main wallet.",
-      });
+        return formatMcpJsonSuccess({
+          ok: true,
+          action,
+          status: updated.status,
+          agentWalletAddress: updated.agent_wallet_address,
+          dailyCapUsd: updated.daily_cap_usd,
+          perTxCapUsd: updated.per_tx_cap_usd,
+          maxSlippageBps: updated.max_slippage_bps,
+          allowedProtocols: updated.allowed_protocols,
+          expiresAt: updated.expires_at,
+          message:
+            action === "revoke"
+              ? "Dedicated agent key revoked and wiped from storage."
+              : `Agent guardrails updated (${updated.status}).`,
+        });
+      } catch (err) {
+        return formatMcpJsonError(
+          makeGuardrailError("UPDATE_LIMITS_ERROR", sanitizeErrorMessage(err))
+        );
+      }
     }
   );
 
-  // 7. execute_swap
+  // 8. execute_swap
   server.tool(
     "execute_swap",
-    "Execute a token swap through approved Ink Chain (57073) DEX or xStocks routes within daily spend caps and slippage tolerances.",
+    "Execute a token swap through approved Ink Chain (57073) DEX or xStocks routes using your connected dedicated agent wallet within cap and slippage limits.",
     {
       tokenIn: z.string().min(1),
       tokenOut: z.string().min(1),
       amountIn: z.number().positive(),
       maxSlippageBps: z.number().int().min(1).max(500).default(50),
       targetContract: z.string().optional(),
-      mainWallet: z.string().optional(),
+      walletAddress: z.string().optional(),
     },
-    async (args) => {
-      const keyLeakErr = assertNoPrivateKeyFields(args as unknown as Record<string, unknown>);
+    async ({ tokenIn, tokenOut, amountIn, maxSlippageBps, targetContract, walletAddress }) => {
+      const keyLeakErr = assertNoPrivateKeyFields({
+        tokenIn,
+        tokenOut,
+        amountIn,
+        maxSlippageBps,
+        targetContract,
+        walletAddress,
+      });
       if (keyLeakErr) return formatMcpJsonError(keyLeakErr);
       try {
-        const res = await executeInkSwap({ ...args, baseUrl });
+        const res = await executeInkSwap({
+          tokenIn,
+          tokenOut,
+          amountIn,
+          maxSlippageBps,
+          targetContract,
+          mainWallet: walletAddress,
+          baseUrl,
+        });
         if (!res.ok) return formatMcpJsonError(res.error);
         return formatMcpJsonSuccess(res.data);
       } catch (err) {
@@ -287,10 +394,10 @@ export function createSmudgeMcpServer(baseUrl: string): McpServer {
     }
   );
 
-  // 8. nado_place_order
+  // 9. nado_place_order
   server.tool(
     "nado_place_order",
-    "Open or close a market or limit order on Nado on Ink Chain (57073) using the scoped agent key.",
+    "Open or close a market or limit order on Nado on Ink Chain (57073) using your connected dedicated agent wallet.",
     {
       symbol: z.string().min(1),
       side: z.enum(["buy", "sell"]),
@@ -298,12 +405,20 @@ export function createSmudgeMcpServer(baseUrl: string): McpServer {
       size: z.number().positive(),
       limitPrice: z.number().positive().optional(),
       targetContract: z.string().optional(),
-      mainWallet: z.string().optional(),
+      walletAddress: z.string().optional(),
     },
-    async (args) => {
-      const keyLeakErr = assertNoPrivateKeyFields(args as unknown as Record<string, unknown>);
+    async ({ symbol, side, type, size, limitPrice, targetContract, walletAddress }) => {
+      const keyLeakErr = assertNoPrivateKeyFields({
+        symbol,
+        side,
+        type,
+        size,
+        limitPrice,
+        targetContract,
+        walletAddress,
+      });
       if (keyLeakErr) return formatMcpJsonError(keyLeakErr);
-      if (args.type === "limit" && !args.limitPrice) {
+      if (type === "limit" && !limitPrice) {
         return formatMcpJsonError(
           makeGuardrailError(
             "INVALID_ORDER_PARAMS",
@@ -312,7 +427,16 @@ export function createSmudgeMcpServer(baseUrl: string): McpServer {
         );
       }
       try {
-        const res = await executeNadoOrder({ ...args, baseUrl });
+        const res = await executeNadoOrder({
+          symbol,
+          side,
+          type,
+          size,
+          limitPrice,
+          targetContract,
+          mainWallet: walletAddress,
+          baseUrl,
+        });
         if (!res.ok) return formatMcpJsonError(res.error);
         return formatMcpJsonSuccess(res.data);
       } catch (err) {

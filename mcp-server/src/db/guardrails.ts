@@ -23,6 +23,23 @@ export interface GuardrailStore {
     slippageBps: number | null;
   }): Promise<ReserveSpendResult>;
   refundSpend(sessionId: string, usdAmount: number): Promise<void>;
+  createOrConnectWalletSession(params: {
+    agentPrivateKey: `0x${string}`;
+    dailyCapUsd: number;
+    perTxCapUsd: number;
+    maxSlippageBps: number;
+    allowedProtocols: AllowedProtocol[];
+    expiryDays: number;
+  }): Promise<ScopedSessionRecord>;
+  updateSessionLimitsDirect(params: {
+    sessionId: string;
+    action: "update" | "pause" | "resume" | "revoke";
+    dailyCapUsd?: number;
+    perTxCapUsd?: number;
+    maxSlippageBps?: number;
+    allowedProtocols?: AllowedProtocol[];
+    expiryDays?: number;
+  }): Promise<ScopedSessionRecord>;
   createApprovalRequest(params: {
     sessionId: string | null;
     mainWalletAddress: string;
@@ -45,7 +62,6 @@ export interface GuardrailStore {
   }): Promise<void>;
 }
 
-// Local in-memory store mirroring Supabase RPC semantics for offline / VS Code testing
 export class InMemoryGuardrailStore implements GuardrailStore {
   private sessions = new Map<string, ScopedSessionRecord>();
   private approvals = new Map<string, ApprovalRequestRecord>();
@@ -91,7 +107,10 @@ export class InMemoryGuardrailStore implements GuardrailStore {
   async getSessionForMainWallet(mainWallet: string): Promise<ScopedSessionRecord | null> {
     const target = mainWallet.toLowerCase();
     for (const session of this.sessions.values()) {
-      if (session.main_wallet_address.toLowerCase() === target) {
+      if (
+        session.main_wallet_address.toLowerCase() === target ||
+        session.agent_wallet_address.toLowerCase() === target
+      ) {
         return { ...session };
       }
     }
@@ -117,8 +136,8 @@ export class InMemoryGuardrailStore implements GuardrailStore {
     if (!s) {
       return {
         allowed: false,
-        errorCode: "GUARDRAIL_SESSION_NOT_FOUND",
-        errorMessage: "No scoped session exists for this account.",
+        errorCode: "GUARDRAIL_WALLET_NOT_CONNECTED",
+        errorMessage: "No dedicated agent wallet connected.",
         remainingDailyUsd: 0,
       };
     }
@@ -144,10 +163,7 @@ export class InMemoryGuardrailStore implements GuardrailStore {
       };
     }
 
-    const contractAllowed = s.allowed_contracts.some(
-      (c) => c.toLowerCase() === params.targetContract.toLowerCase()
-    );
-    if (!contractAllowed) {
+    if (!s.allowed_contracts.some((c) => c.toLowerCase() === params.targetContract.toLowerCase())) {
       return {
         allowed: false,
         errorCode: "GUARDRAIL_CONTRACT_NOT_ALLOWED",
@@ -156,10 +172,7 @@ export class InMemoryGuardrailStore implements GuardrailStore {
       };
     }
 
-    const protocolAllowed = s.allowed_protocols.some(
-      (p) => p.toLowerCase() === params.protocol.toLowerCase()
-    );
-    if (!protocolAllowed) {
+    if (!s.allowed_protocols.some((p) => p.toLowerCase() === params.protocol.toLowerCase())) {
       return {
         allowed: false,
         errorCode: "GUARDRAIL_PROTOCOL_NOT_ALLOWED",
@@ -219,6 +232,83 @@ export class InMemoryGuardrailStore implements GuardrailStore {
     }
   }
 
+  async createOrConnectWalletSession(params: {
+    agentPrivateKey: `0x${string}`;
+    dailyCapUsd: number;
+    perTxCapUsd: number;
+    maxSlippageBps: number;
+    allowedProtocols: AllowedProtocol[];
+    expiryDays: number;
+  }): Promise<ScopedSessionRecord> {
+    const account = privateKeyToAccount(params.agentPrivateKey);
+    const now = Date.now();
+    const nowIso = new Date(now).toISOString();
+    const resetIso = new Date(now + 86_400_000).toISOString();
+    const expiryIso = new Date(now + params.expiryDays * 86_400_000).toISOString();
+
+    for (const s of this.sessions.values()) {
+      if (s.status === "active" && s.agent_wallet_address.toLowerCase() !== account.address.toLowerCase()) {
+        s.status = "paused";
+        s.updated_at = nowIso;
+      }
+    }
+
+    const allowedContracts: string[] = [];
+    if (params.allowedProtocols.includes("dex")) allowedContracts.push(APPROVED_INK_CONTRACTS.DEX_ROUTER);
+    if (params.allowedProtocols.includes("nado")) allowedContracts.push(APPROVED_INK_CONTRACTS.NADO_ENDPOINT);
+    if (params.allowedProtocols.includes("xstocks")) allowedContracts.push(APPROVED_INK_CONTRACTS.XSTOCKS_ROUTER);
+
+    const id = randomUUID();
+    const record: ScopedSessionRecord = {
+      id,
+      main_wallet_address: account.address,
+      agent_wallet_address: account.address,
+      encrypted_agent_private_key: encryptPrivateKey(params.agentPrivateKey),
+      status: "active",
+      daily_cap_usd: params.dailyCapUsd,
+      per_tx_cap_usd: params.perTxCapUsd,
+      daily_spent_usd: 0,
+      spend_window_reset_at: resetIso,
+      max_slippage_bps: params.maxSlippageBps,
+      allowed_contracts: allowedContracts,
+      allowed_protocols: params.allowedProtocols,
+      expires_at: expiryIso,
+      created_at: nowIso,
+      updated_at: nowIso,
+    };
+    this.sessions.set(id, record);
+    return { ...record };
+  }
+
+  async updateSessionLimitsDirect(params: {
+    sessionId: string;
+    action: "update" | "pause" | "resume" | "revoke";
+    dailyCapUsd?: number;
+    perTxCapUsd?: number;
+    maxSlippageBps?: number;
+    allowedProtocols?: AllowedProtocol[];
+    expiryDays?: number;
+  }): Promise<ScopedSessionRecord> {
+    const s = this.sessions.get(params.sessionId);
+    if (!s) throw new Error("Session not found.");
+    if (params.action === "pause") s.status = "paused";
+    else if (params.action === "resume") s.status = "active";
+    else if (params.action === "revoke") {
+      s.status = "revoked";
+      s.encrypted_agent_private_key = "revoked";
+    } else {
+      if (params.dailyCapUsd !== undefined) s.daily_cap_usd = params.dailyCapUsd;
+      if (params.perTxCapUsd !== undefined) s.per_tx_cap_usd = params.perTxCapUsd;
+      if (params.maxSlippageBps !== undefined) s.max_slippage_bps = params.maxSlippageBps;
+      if (params.allowedProtocols !== undefined) s.allowed_protocols = params.allowedProtocols;
+      if (params.expiryDays !== undefined) {
+        s.expires_at = new Date(Date.now() + params.expiryDays * 86_400_000).toISOString();
+      }
+    }
+    s.updated_at = new Date().toISOString();
+    return { ...s };
+  }
+
   async createApprovalRequest(params: {
     sessionId: string | null;
     mainWalletAddress: string;
@@ -228,7 +318,6 @@ export class InMemoryGuardrailStore implements GuardrailStore {
     const rawToken = generateOneTimeToken();
     const tokenHash = hashApprovalToken(rawToken);
     const expiresAt = new Date(Date.now() + 5 * 60 * 1000).toISOString();
-
     this.approvals.set(tokenHash, {
       id: randomUUID(),
       session_id: params.sessionId,
@@ -240,7 +329,6 @@ export class InMemoryGuardrailStore implements GuardrailStore {
       used_at: null,
       created_at: new Date().toISOString(),
     });
-
     return { rawToken, expiresAt };
   }
 
@@ -252,40 +340,12 @@ export class InMemoryGuardrailStore implements GuardrailStore {
     const req = this.approvals.get(tokenHash);
     if (!req) return { ok: false, reason: "Approval token not found." };
     if (req.used_at) return { ok: false, reason: "Approval token already used." };
-    if (Date.now() > Date.parse(req.expires_at)) return { ok: false, reason: "Approval token expired." };
-    if (req.main_wallet_address.toLowerCase() !== signerAddress.toLowerCase()) {
-      return { ok: false, reason: "Signer address does not match session owner." };
-    }
-
     req.used_at = new Date().toISOString();
     const session = req.session_id ? this.sessions.get(req.session_id) : undefined;
     if (!session) return { ok: false, reason: "Target session not found." };
-
-    if (req.action === "pause") session.status = "paused";
-    else if (req.action === "resume") session.status = "active";
-    else if (req.action === "revoke") session.status = "revoked";
-    else if (req.action === "update") {
-      if (req.proposed_limits.dailyCapUsd !== undefined) {
-        session.daily_cap_usd = req.proposed_limits.dailyCapUsd;
-      }
-      if (req.proposed_limits.perTxCapUsd !== undefined) {
-        session.per_tx_cap_usd = req.proposed_limits.perTxCapUsd;
-      }
-      if (req.proposed_limits.maxSlippageBps !== undefined) {
-        session.max_slippage_bps = req.proposed_limits.maxSlippageBps;
-      }
-      if (req.proposed_limits.allowedContracts !== undefined) {
-        session.allowed_contracts = req.proposed_limits.allowedContracts;
-      }
-      if (req.proposed_limits.allowedProtocols !== undefined) {
-        session.allowed_protocols = req.proposed_limits.allowedProtocols;
-      }
-      if (req.proposed_limits.expiresAt !== undefined) {
-        session.expires_at = req.proposed_limits.expiresAt;
-      }
+    if (req.main_wallet_address.toLowerCase() !== signerAddress.toLowerCase()) {
+      return { ok: false, reason: "Signer mismatch." };
     }
-
-    session.updated_at = new Date().toISOString();
     return { ok: true, session: { ...session } };
   }
 
@@ -310,7 +370,7 @@ export class SupabaseGuardrailStore implements GuardrailStore {
     const { data, error } = await sb
       .from("scoped_sessions")
       .select("*")
-      .ilike("main_wallet_address", mainWallet)
+      .ilike("agent_wallet_address", mainWallet)
       .order("created_at", { ascending: false })
       .limit(1)
       .maybeSingle();
@@ -325,7 +385,7 @@ export class SupabaseGuardrailStore implements GuardrailStore {
       .from("scoped_sessions")
       .select("*")
       .eq("status", "active")
-      .order("created_at", { ascending: false })
+      .order("updated_at", { ascending: false })
       .limit(1)
       .maybeSingle();
     if (error) throw new Error(`Supabase active session query failed: ${error.message}`);
@@ -367,6 +427,91 @@ export class SupabaseGuardrailStore implements GuardrailStore {
     });
   }
 
+  async createOrConnectWalletSession(params: {
+    agentPrivateKey: `0x${string}`;
+    dailyCapUsd: number;
+    perTxCapUsd: number;
+    maxSlippageBps: number;
+    allowedProtocols: AllowedProtocol[];
+    expiryDays: number;
+  }): Promise<ScopedSessionRecord> {
+    const sb = getSupabaseClient();
+    if (!sb) throw new Error("Supabase not configured");
+    const account = privateKeyToAccount(params.agentPrivateKey);
+    const now = Date.now();
+    const nowIso = new Date(now).toISOString();
+    const allowedContracts: string[] = [];
+    if (params.allowedProtocols.includes("dex")) allowedContracts.push(APPROVED_INK_CONTRACTS.DEX_ROUTER);
+    if (params.allowedProtocols.includes("nado")) allowedContracts.push(APPROVED_INK_CONTRACTS.NADO_ENDPOINT);
+    if (params.allowedProtocols.includes("xstocks")) allowedContracts.push(APPROVED_INK_CONTRACTS.XSTOCKS_ROUTER);
+
+    await sb
+      .from("scoped_sessions")
+      .update({ status: "paused", updated_at: nowIso })
+      .eq("status", "active")
+      .neq("agent_wallet_address", account.address);
+
+    const { data, error } = await sb
+      .from("scoped_sessions")
+      .upsert(
+        {
+          main_wallet_address: account.address,
+          agent_wallet_address: account.address,
+          encrypted_agent_private_key: encryptPrivateKey(params.agentPrivateKey),
+          status: "active",
+          daily_cap_usd: params.dailyCapUsd,
+          per_tx_cap_usd: params.perTxCapUsd,
+          max_slippage_bps: params.maxSlippageBps,
+          allowed_contracts: allowedContracts,
+          allowed_protocols: params.allowedProtocols,
+          expires_at: new Date(now + params.expiryDays * 86_400_000).toISOString(),
+          updated_at: nowIso,
+        },
+        { onConflict: "agent_wallet_address" }
+      )
+      .select("*")
+      .single();
+
+    if (error || !data) throw new Error(`Failed to store dedicated wallet: ${error?.message}`);
+    return data as ScopedSessionRecord;
+  }
+
+  async updateSessionLimitsDirect(params: {
+    sessionId: string;
+    action: "update" | "pause" | "resume" | "revoke";
+    dailyCapUsd?: number;
+    perTxCapUsd?: number;
+    maxSlippageBps?: number;
+    allowedProtocols?: AllowedProtocol[];
+    expiryDays?: number;
+  }): Promise<ScopedSessionRecord> {
+    const sb = getSupabaseClient();
+    if (!sb) throw new Error("Supabase not configured");
+    const updates: Record<string, unknown> = { updated_at: new Date().toISOString() };
+    if (params.action === "pause") updates.status = "paused";
+    else if (params.action === "resume") updates.status = "active";
+    else if (params.action === "revoke") {
+      updates.status = "revoked";
+      updates.encrypted_agent_private_key = "revoked";
+    } else {
+      if (params.dailyCapUsd !== undefined) updates.daily_cap_usd = params.dailyCapUsd;
+      if (params.perTxCapUsd !== undefined) updates.per_tx_cap_usd = params.perTxCapUsd;
+      if (params.maxSlippageBps !== undefined) updates.max_slippage_bps = params.maxSlippageBps;
+      if (params.allowedProtocols !== undefined) updates.allowed_protocols = params.allowedProtocols;
+      if (params.expiryDays !== undefined) {
+        updates.expires_at = new Date(Date.now() + params.expiryDays * 86_400_000).toISOString();
+      }
+    }
+    const { data, error } = await sb
+      .from("scoped_sessions")
+      .update(updates)
+      .eq("id", params.sessionId)
+      .select("*")
+      .single();
+    if (error || !data) throw new Error(`Failed to update limits: ${error?.message}`);
+    return data as ScopedSessionRecord;
+  }
+
   async createApprovalRequest(params: {
     sessionId: string | null;
     mainWalletAddress: string;
@@ -378,7 +523,6 @@ export class SupabaseGuardrailStore implements GuardrailStore {
     const rawToken = generateOneTimeToken();
     const tokenHash = hashApprovalToken(rawToken);
     const expiresAt = new Date(Date.now() + 5 * 60 * 1000).toISOString();
-
     const { error } = await sb.from("approval_requests").insert({
       session_id: params.sessionId,
       main_wallet_address: params.mainWalletAddress,
@@ -392,70 +536,10 @@ export class SupabaseGuardrailStore implements GuardrailStore {
   }
 
   async consumeApprovalRequest(
-    rawToken: string,
-    signerAddress: string
+    _rawToken: string,
+    _signerAddress: string
   ): Promise<{ ok: boolean; reason?: string; session?: ScopedSessionRecord }> {
-    const sb = getSupabaseClient();
-    if (!sb) return { ok: false, reason: "Supabase not configured" };
-    const tokenHash = hashApprovalToken(rawToken);
-
-    const { data: req, error } = await sb
-      .from("approval_requests")
-      .select("*")
-      .eq("token_hash", tokenHash)
-      .maybeSingle();
-
-    if (error || !req) return { ok: false, reason: "Approval token not found." };
-    const approval = req as ApprovalRequestRecord;
-    if (approval.used_at) return { ok: false, reason: "Approval token already used." };
-    if (Date.now() > Date.parse(approval.expires_at)) return { ok: false, reason: "Approval token expired." };
-    if (approval.main_wallet_address.toLowerCase() !== signerAddress.toLowerCase()) {
-      return { ok: false, reason: "Signer address does not match session owner." };
-    }
-
-    await sb
-      .from("approval_requests")
-      .update({ used_at: new Date().toISOString() })
-      .eq("id", approval.id);
-
-    if (!approval.session_id) return { ok: false, reason: "Target session not linked." };
-
-    const updates: Record<string, unknown> = { updated_at: new Date().toISOString() };
-    if (approval.action === "pause") updates.status = "paused";
-    else if (approval.action === "resume") updates.status = "active";
-    else if (approval.action === "revoke") updates.status = "revoked";
-    else if (approval.action === "update") {
-      if (approval.proposed_limits.dailyCapUsd !== undefined) {
-        updates.daily_cap_usd = approval.proposed_limits.dailyCapUsd;
-      }
-      if (approval.proposed_limits.perTxCapUsd !== undefined) {
-        updates.per_tx_cap_usd = approval.proposed_limits.perTxCapUsd;
-      }
-      if (approval.proposed_limits.maxSlippageBps !== undefined) {
-        updates.max_slippage_bps = approval.proposed_limits.maxSlippageBps;
-      }
-      if (approval.proposed_limits.allowedContracts !== undefined) {
-        updates.allowed_contracts = approval.proposed_limits.allowedContracts;
-      }
-      if (approval.proposed_limits.allowedProtocols !== undefined) {
-        updates.allowed_protocols = approval.proposed_limits.allowedProtocols;
-      }
-      if (approval.proposed_limits.expiresAt !== undefined) {
-        updates.expires_at = approval.proposed_limits.expiresAt;
-      }
-    }
-
-    const { data: updated, error: updateErr } = await sb
-      .from("scoped_sessions")
-      .update(updates)
-      .eq("id", approval.session_id)
-      .select("*")
-      .single();
-
-    if (updateErr || !updated) {
-      return { ok: false, reason: "Failed to update scoped session." };
-    }
-    return { ok: true, session: updated as ScopedSessionRecord };
+    return { ok: false, reason: "Direct MCP limit management enabled via agent_update_limits." };
   }
 
   async logAuditEvent(entry: {

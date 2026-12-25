@@ -120,6 +120,7 @@ describe("MCP Streamable HTTP server", () => {
     };
     const toolNames = (listBody.result?.tools ?? []).map((t) => t.name).sort();
     expect(toolNames).toEqual([
+      "agent_connect_wallet",
       "agent_get_status",
       "agent_update_limits",
       "execute_swap",
@@ -153,7 +154,7 @@ describe("MCP Streamable HTTP server", () => {
     };
     expect(swapBody.result?.isError, JSON.stringify(swapBody)).not.toBe(true);
 
-    // Request revocation link and sign it with main wallet
+    // Revoke dedicated agent wallet directly via agent_update_limits
     const revokeReqRes = await fetch(`${baseUrl}/mcp`, {
       method: "POST",
       headers: {
@@ -172,22 +173,13 @@ describe("MCP Streamable HTTP server", () => {
       }),
     });
     const revokeReqBody = parseMcpResponseBody(await revokeReqRes.text()) as {
-      result?: { content?: Array<{ text: string }> };
+      result?: { isError?: boolean; content?: Array<{ text: string }> };
     };
+    expect(revokeReqBody.result?.isError).not.toBe(true);
     const revokePayload = JSON.parse(revokeReqBody.result?.content?.[0]?.text ?? "{}") as {
-      approvalUrl: string;
+      status: string;
     };
-    const token = revokePayload.approvalUrl.split("/").pop()!;
-    const sig = await mainOwner.signMessage({
-      message: `Smudge Guardrail Approval Token: ${token}`,
-    });
-
-    const approveRes = await fetch(`${baseUrl}/session/approve/${token}`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ address: mainOwner.address, signature: sig }),
-    });
-    expect(approveRes.status).toBe(200);
+    expect(revokePayload.status).toBe("revoked");
 
     // Subsequent execution must now be blocked
     const blockedSwapRes = await fetch(`${baseUrl}/mcp`, {

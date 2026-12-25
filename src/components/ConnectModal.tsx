@@ -1,6 +1,5 @@
 "use client";
 
-import Link from "next/link";
 import { useState } from "react";
 import { CLAUDE_ICON_PATH, OPENAI_ICON_PATH, SMUDGE_SPLAT_PATH } from "./splat-path";
 
@@ -125,32 +124,27 @@ export function ConnectModal({ open, onClose }: ConnectModalProps) {
           </div>
         </div>
 
+        {/* Security warning */}
+        <div className="mt-5 rounded-xl border border-amber-400/25 bg-amber-950/20 px-3.5 py-2.5 font-sans text-[12.5px] leading-[1.5] text-amber-200/90">
+          Generate a fresh, dedicated agent wallet with limited funds. Never use or share your
+          primary wallet.
+        </div>
+
         {/* Native app steps */}
         <div className="mt-4">
           {tab === "claude" ? (
             <ol className="space-y-2 py-1 font-sans text-[13.5px] leading-[1.55] text-[#AEB6D2]">
               <li>1. Open Claude Settings &rarr; Connectors &rarr; Add custom connector.</li>
-              <li>2. Name the connector Smudge.</li>
-              <li>3. Paste the endpoint URL above and save.</li>
+              <li>2. Name it Smudge, paste the endpoint URL above, and save.</li>
+              <li>3. Start a chat and connect your fresh burner wallet via <span className="font-mono text-white">agent_connect_wallet</span>.</li>
             </ol>
           ) : (
             <ol className="space-y-2 py-1 font-sans text-[13.5px] leading-[1.55] text-[#AEB6D2]">
               <li>1. Open ChatGPT Settings &rarr; Connectors &rarr; Developer Mode.</li>
-              <li>2. Create a connector named Smudge.</li>
-              <li>3. Paste the endpoint URL above and save.</li>
+              <li>2. Create a connector named Smudge with the URL above.</li>
+              <li>3. Start a chat and connect your fresh burner wallet via <span className="font-mono text-white">agent_connect_wallet</span>.</li>
             </ol>
           )}
-        </div>
-
-        {/* Minimal footer link to wallet setup */}
-        <div className="mt-6 flex items-center justify-end border-t border-white/[0.08] pt-4">
-          <Link
-            href="/session"
-            onClick={onClose}
-            className="cursor-pointer font-mono text-[12px] text-white transition-opacity hover:opacity-75"
-          >
-            Setup Agent Key &rarr;
-          </Link>
         </div>
       </div>
     </div>
