@@ -194,7 +194,7 @@ export function SessionProvisionClient() {
 
             <p className="font-sans text-[13.5px] leading-[1.6] text-[#9DA5C4]">
               Connect Claude or ChatGPT to{" "}
-              <span className="font-mono text-white">https://smudge-chi.vercel.app/mcp</span> and
+              <span className="font-mono text-white">https://smudgemcp.xyz/mcp</span> and
               ask: &quot;Call agent_get_status and check my Ink balances.&quot;
             </p>
           </div>

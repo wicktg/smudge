@@ -9,7 +9,7 @@ interface ConnectModalProps {
   onClose: () => void;
 }
 
-const MCP_ENDPOINT = "https://smudge-chi.vercel.app/mcp";
+const MCP_ENDPOINT = "https://smudgemcp.xyz/mcp";
 
 const CLAUDE_CONFIG = `{
   "mcpServers": {

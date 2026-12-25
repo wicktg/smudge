@@ -3,7 +3,7 @@ import { ink } from "viem/chains";
 
 export const INK_CHAIN_ID = 57073;
 export const INK_EXPLORER_URL = "https://explorer.inkonchain.com";
-export const PRODUCTION_BASE_URL = "https://smudge-chi.vercel.app";
+export const PRODUCTION_BASE_URL = "https://smudgemcp.xyz";
 
 export function getPublicBaseUrl(req?: Request): string {
   const configured = process.env.PUBLIC_BASE_URL?.trim();
