@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { CLAUDE_ICON_PATH, OPENAI_ICON_PATH, SMUDGE_SPLAT_PATH } from "./splat-path";
+import { CLAUDE_ICON_PATH, OPENAI_ICON_PATH } from "./splat-path";
 
 interface ConnectModalProps {
   open: boolean;
@@ -40,21 +40,12 @@ export function ConnectModal({ open, onClose }: ConnectModalProps) {
       >
         {/* Header */}
         <div className="flex items-center justify-between">
-          <div className="flex items-center gap-2.5">
-            <svg
-              viewBox="0 0 256 230"
-              className="h-auto w-[18px] shrink-0 text-white"
-              aria-hidden="true"
-            >
-              <path fill="currentColor" d={SMUDGE_SPLAT_PATH} />
-            </svg>
-            <h2
-              id="connect-modal-title"
-              className="font-sans text-[17px] font-medium tracking-[-0.02em] text-white"
-            >
-              Connect Smudge
-            </h2>
-          </div>
+          <h2
+            id="connect-modal-title"
+            className="font-sans text-[17px] font-medium tracking-[-0.02em] text-white"
+          >
+            Connect MCP
+          </h2>
 
           <button
             type="button"
