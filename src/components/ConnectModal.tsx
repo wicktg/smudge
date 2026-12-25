@@ -29,7 +29,7 @@ export function ConnectModal({ open, onClose }: ConnectModalProps) {
     try {
       await navigator.clipboard.writeText(text);
       setCopied(kind);
-      setTimeout(() => setCopied(null), 1800);
+      setTimeout(() => setCopied(null), 1600);
     } catch {
       // Fallback ignored in restricted clipboard contexts
     }
@@ -37,123 +37,143 @@ export function ConnectModal({ open, onClose }: ConnectModalProps) {
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 px-4 backdrop-blur-md"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 px-4"
       role="dialog"
       aria-modal="true"
       aria-labelledby="connect-modal-title"
       onClick={onClose}
     >
       <div
-        className="max-h-[90svh] w-full max-w-lg overflow-y-auto rounded-2xl border border-[#3E435A]/70 bg-[#0D0F18] p-5 text-white shadow-[0_24px_80px_rgba(12,18,48,0.85)] sm:p-6"
+        className="max-h-[90svh] w-full max-w-[440px] overflow-y-auto rounded-2xl border border-white/[0.15] bg-black p-6 text-white sm:p-7"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="flex items-center justify-between gap-3">
-          <div className="flex items-center gap-2.5 sm:gap-3">
-            <svg viewBox="0 0 256 230" className="h-5 w-auto shrink-0 text-[#7D9EFA] sm:h-6" aria-hidden="true">
+        {/* Header */}
+        <div className="flex items-center justify-between">
+          <div className="flex items-center gap-2.5">
+            <svg
+              viewBox="0 0 256 230"
+              className="h-auto w-[18px] shrink-0 text-white"
+              aria-hidden="true"
+            >
               <path fill="currentColor" d={SMUDGE_SPLAT_PATH} />
             </svg>
-            <div>
-              <h2 id="connect-modal-title" className="font-sans text-base font-semibold tracking-tight sm:text-lg">
-                Connect Smudge MCP
-              </h2>
-              <p className="font-mono text-[11px] text-[#949CB8] sm:text-xs">Model Context Protocol on Ink</p>
-            </div>
+            <h2
+              id="connect-modal-title"
+              className="font-sans text-[17px] font-medium tracking-[-0.02em] text-white"
+            >
+              Connect Smudge
+            </h2>
           </div>
+
           <button
             type="button"
             onClick={onClose}
-            className="shrink-0 cursor-pointer rounded-lg border border-white/10 px-2.5 py-1 font-mono text-xs text-[#949CB8] transition hover:border-white/25 hover:text-white"
+            aria-label="Close dialog"
+            className="inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-full text-[#7E86A3] transition-colors hover:text-white focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-white/40"
           >
-            ESC
+            <svg viewBox="0 0 16 16" className="h-3.5 w-3.5" aria-hidden="true">
+              <path
+                fill="currentColor"
+                d="M3.22 3.22a.75.75 0 0 1 1.06 0L8 6.94l3.72-3.72a.75.75 0 1 1 1.06 1.06L9.06 8l3.72 3.72a.75.75 0 1 1-1.06 1.06L8 9.06l-3.72 3.72a.75.75 0 0 1-1.06-1.06L6.94 8 3.22 4.28a.75.75 0 0 1 0-1.06z"
+              />
+            </svg>
           </button>
         </div>
 
-        <div className="mt-5 grid grid-cols-2 gap-2 rounded-xl border border-white/10 bg-black/40 p-1">
+        {/* Underlined minimal client tabs */}
+        <div className="mt-5 flex border-b border-white/[0.08]">
           <button
             type="button"
             onClick={() => setTab("claude")}
-            className={`flex cursor-pointer items-center justify-center gap-2 rounded-lg py-2 font-mono text-sm transition ${
+            className={`flex flex-1 cursor-pointer items-center justify-center gap-2 border-b-[1.5px] pb-2.5 font-mono text-[13px] transition-colors ${
               tab === "claude"
-                ? "bg-[#1A2038] text-white shadow-sm"
-                : "text-[#8E96B0] hover:text-white"
+                ? "border-white text-white"
+                : "border-transparent text-[#6E7692] hover:text-white/80"
             }`}
           >
-            <svg viewBox="0 0 24 24" className="h-4 w-4" aria-hidden="true">
+            <svg viewBox="0 0 24 24" className="h-3.5 w-3.5" aria-hidden="true">
               <path fill="currentColor" fillRule="evenodd" d={CLAUDE_ICON_PATH} />
             </svg>
             Claude
           </button>
+
           <button
             type="button"
             onClick={() => setTab("openai")}
-            className={`flex cursor-pointer items-center justify-center gap-2 rounded-lg py-2 font-mono text-sm transition ${
+            className={`flex flex-1 cursor-pointer items-center justify-center gap-2 border-b-[1.5px] pb-2.5 font-mono text-[13px] transition-colors ${
               tab === "openai"
-                ? "bg-[#1A2038] text-white shadow-sm"
-                : "text-[#8E96B0] hover:text-white"
+                ? "border-white text-white"
+                : "border-transparent text-[#6E7692] hover:text-white/80"
             }`}
           >
-            <svg viewBox="0 0 24 24" className="h-4 w-4" aria-hidden="true">
+            <svg viewBox="0 0 24 24" className="h-3.5 w-3.5" aria-hidden="true">
               <path fill="currentColor" d={OPENAI_ICON_PATH} />
             </svg>
             ChatGPT
           </button>
         </div>
 
-        <div className="mt-5 space-y-4">
-          <div>
-            <div className="mb-1.5 flex items-center justify-between">
-              <span className="font-mono text-xs text-[#8E96B0]">MCP Server URL</span>
-              <button
-                type="button"
-                onClick={() => handleCopy(MCP_ENDPOINT, "url")}
-                className="cursor-pointer font-mono text-xs text-[#7D9EFA] transition hover:text-[#B4C6FF]"
-              >
-                {copied === "url" ? "Copied" : "Copy URL"}
-              </button>
-            </div>
-            <div className="rounded-xl border border-white/10 bg-black/50 px-3.5 py-2.5 font-mono text-sm text-[#E2E7FF]">
-              {MCP_ENDPOINT}
-            </div>
+        {/* Endpoint */}
+        <div className="mt-5">
+          <div className="mb-2 flex items-center justify-between">
+            <span className="font-mono text-[11px] uppercase tracking-[0.06em] text-[#6E7692]">
+              MCP Endpoint
+            </span>
+            <button
+              type="button"
+              onClick={() => handleCopy(MCP_ENDPOINT, "url")}
+              className="cursor-pointer font-mono text-[11.5px] text-white/80 transition-colors hover:text-white"
+            >
+              {copied === "url" ? "Copied" : "Copy"}
+            </button>
           </div>
 
+          <div className="rounded-xl border border-white/[0.1] px-3.5 py-2.5 font-mono text-[13px] text-white">
+            {MCP_ENDPOINT}
+          </div>
+        </div>
+
+        {/* Client specific setup */}
+        <div className="mt-4">
           {tab === "claude" ? (
             <div>
-              <div className="mb-1.5 flex items-center justify-between">
-                <span className="font-mono text-xs text-[#8E96B0]">Claude Desktop / Connectors</span>
+              <div className="mb-2 flex items-center justify-between">
+                <span className="font-mono text-[11px] uppercase tracking-[0.06em] text-[#6E7692]">
+                  claude_desktop_config.json
+                </span>
                 <button
                   type="button"
                   onClick={() => handleCopy(CLAUDE_CONFIG, "json")}
-                  className="cursor-pointer font-mono text-xs text-[#7D9EFA] transition hover:text-[#B4C6FF]"
+                  className="cursor-pointer font-mono text-[11.5px] text-white/80 transition-colors hover:text-white"
                 >
-                  {copied === "json" ? "Copied" : "Copy JSON"}
+                  {copied === "json" ? "Copied" : "Copy"}
                 </button>
               </div>
-              <pre className="overflow-x-auto rounded-xl border border-white/10 bg-black/50 p-3.5 font-mono text-xs leading-relaxed text-[#CBD4F5]">
+              <pre className="overflow-x-auto rounded-xl border border-white/[0.1] p-3.5 font-mono text-[12px] leading-[1.6] text-[#B8C0DC]">
                 {CLAUDE_CONFIG}
               </pre>
             </div>
           ) : (
-            <div className="rounded-xl border border-white/10 bg-black/50 p-4 font-mono text-xs leading-relaxed text-[#CBD4F5]">
-              <ol className="list-inside list-decimal space-y-1.5">
-                <li>Open ChatGPT Settings &rarr; Connectors &rarr; Developer Mode.</li>
-                <li>Click Create Connector and name it Smudge on Ink.</li>
-                <li>Paste the MCP Server URL above and save.</li>
-              </ol>
-            </div>
+            <ol className="space-y-2 py-1 font-sans text-[13.5px] leading-[1.55] text-[#AEB6D2]">
+              <li>1. Open ChatGPT Settings &rarr; Connectors &rarr; Developer Mode.</li>
+              <li>2. Create a connector named Smudge.</li>
+              <li>3. Paste the endpoint URL above and save.</li>
+            </ol>
           )}
+        </div>
 
-          <div className="flex items-center justify-between border-t border-white/10 pt-3">
-            <span className="font-mono text-[11px] text-[#8E96B0]">
-              Want Scoped Autonomy guardrails?
-            </span>
-            <Link
-              href="/session"
-              onClick={onClose}
-              className="cursor-pointer font-mono text-xs text-[#7D9EFA] transition hover:text-[#B4C6FF]"
-            >
-              Setup Agent Key &rarr;
-            </Link>
-          </div>
+        {/* Minimal footer link to wallet setup */}
+        <div className="mt-6 flex items-center justify-between border-t border-white/[0.08] pt-4">
+          <span className="font-mono text-[11.5px] text-[#6E7692]">
+            Ink Chain (57073)
+          </span>
+          <Link
+            href="/session"
+            onClick={onClose}
+            className="cursor-pointer font-mono text-[12px] text-white transition-opacity hover:opacity-75"
+          >
+            Setup Agent Key &rarr;
+          </Link>
         </div>
       </div>
     </div>

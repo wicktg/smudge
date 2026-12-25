@@ -157,7 +157,7 @@ export function DocsPortal() {
         {/* Mobile Drawer Navigation */}
         {mobileMenuOpen && (
           <div
-            className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm lg:hidden"
+            className="fixed inset-0 z-50 bg-black/80 lg:hidden"
             onClick={() => setMobileMenuOpen(false)}
           >
             <aside
@@ -281,11 +281,11 @@ export function DocsPortal() {
       {/* Quick Search Modal */}
       {searchOpen && (
         <div
-          className="fixed inset-0 z-50 flex items-start justify-center bg-black/75 px-4 pt-20 backdrop-blur-sm"
+          className="fixed inset-0 z-50 flex items-start justify-center bg-black/80 px-4 pt-20"
           onClick={() => setSearchOpen(false)}
         >
           <div
-            className="w-full max-w-lg overflow-hidden rounded-2xl border border-white/[0.12] bg-[#090B12] shadow-2xl"
+            className="w-full max-w-lg overflow-hidden rounded-2xl border border-white/[0.15] bg-black"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="border-b border-white/[0.08] px-4 py-3">
