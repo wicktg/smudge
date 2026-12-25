@@ -124,25 +124,19 @@ export function ConnectModal({ open, onClose }: ConnectModalProps) {
           </div>
         </div>
 
-        {/* Security warning */}
-        <div className="mt-5 rounded-xl border border-amber-400/25 bg-amber-950/20 px-3.5 py-2.5 font-sans text-[12.5px] leading-[1.5] text-amber-200/90">
-          Generate a fresh, dedicated agent wallet with limited funds. Never use or share your
-          primary wallet.
-        </div>
-
         {/* Native app steps */}
-        <div className="mt-4">
+        <div className="mt-5">
           {tab === "claude" ? (
             <ol className="space-y-2 py-1 font-sans text-[13.5px] leading-[1.55] text-[#AEB6D2]">
               <li>1. Open Claude Settings &rarr; Connectors &rarr; Add custom connector.</li>
-              <li>2. Name it Smudge, paste the endpoint URL above, and save.</li>
-              <li>3. Start a chat and connect your fresh burner wallet via <span className="font-mono text-white">agent_connect_wallet</span>.</li>
+              <li>2. Name the connector Smudge.</li>
+              <li>3. Paste the endpoint URL above and save.</li>
             </ol>
           ) : (
             <ol className="space-y-2 py-1 font-sans text-[13.5px] leading-[1.55] text-[#AEB6D2]">
               <li>1. Open ChatGPT Settings &rarr; Connectors &rarr; Developer Mode.</li>
-              <li>2. Create a connector named Smudge with the URL above.</li>
-              <li>3. Start a chat and connect your fresh burner wallet via <span className="font-mono text-white">agent_connect_wallet</span>.</li>
+              <li>2. Create a connector named Smudge.</li>
+              <li>3. Paste the endpoint URL above and save.</li>
             </ol>
           )}
         </div>
