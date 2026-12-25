@@ -201,7 +201,7 @@ export function SectionHeading({
   );
 }
 
-const MCP_URL = "https://mcp.smudge.xyz/mcp";
+const MCP_URL = "https://smudge-chi.vercel.app/mcp";
 
 const CLAUDE_JSON = `{
   "mcpServers": {

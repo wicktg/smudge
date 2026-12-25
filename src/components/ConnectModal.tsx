@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useState } from "react";
 import { CLAUDE_ICON_PATH, OPENAI_ICON_PATH, SMUDGE_SPLAT_PATH } from "./splat-path";
 
@@ -8,7 +9,7 @@ interface ConnectModalProps {
   onClose: () => void;
 }
 
-const MCP_ENDPOINT = "https://mcp.smudge.xyz/mcp";
+const MCP_ENDPOINT = "https://smudge-chi.vercel.app/mcp";
 
 const CLAUDE_CONFIG = `{
   "mcpServers": {
@@ -140,6 +141,19 @@ export function ConnectModal({ open, onClose }: ConnectModalProps) {
               </ol>
             </div>
           )}
+
+          <div className="flex items-center justify-between border-t border-white/10 pt-3">
+            <span className="font-mono text-[11px] text-[#8E96B0]">
+              Want Scoped Autonomy guardrails?
+            </span>
+            <Link
+              href="/session"
+              onClick={onClose}
+              className="cursor-pointer font-mono text-xs text-[#7D9EFA] transition hover:text-[#B4C6FF]"
+            >
+              Setup Agent Key &rarr;
+            </Link>
+          </div>
         </div>
       </div>
     </div>

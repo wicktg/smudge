@@ -3,7 +3,7 @@ import { z } from "zod";
 
 const EnvSchema = z.object({
   PORT: z.coerce.number().int().min(1).max(65535).default(3001),
-  PUBLIC_BASE_URL: z.string().url().default("http://127.0.0.1:3001"),
+  PUBLIC_BASE_URL: z.string().url().default("https://smudge-chi.vercel.app"),
   INK_RPC_URL: z.string().url().default("https://rpc-gel.inkonchain.com"),
   INK_FALLBACK_RPC_URL: z.string().url().default("https://ink-rpc.publicnode.com"),
   SESSION_KEY_MASTER_SECRET: z

@@ -41,7 +41,7 @@ export const DOC_PAGES: ReadonlyArray<DocPageMeta> = [
     title: "Quickstart (Connect in 60 Seconds)",
     sidebarTitle: "Quickstart",
     subtitle:
-      "Add https://mcp.smudge.xyz/mcp to Claude, ChatGPT, or Cursor and run your first Ink Chain query.",
+      "Add https://smudge-chi.vercel.app/mcp to Claude, ChatGPT, or Cursor and run your first Ink Chain query.",
     keywords: ["quickstart", "claude", "chatgpt", "cursor", "setup", "url", "prompts"],
     headings: [
       { id: "endpoint", label: "Connector endpoint", level: 2 },

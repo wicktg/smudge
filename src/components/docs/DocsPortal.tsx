@@ -149,7 +149,7 @@ export function DocsPortal() {
               Endpoint
             </div>
             <div className="break-all font-mono text-[11.5px] text-[#9EB2F5]">
-              https://mcp.smudge.xyz/mcp
+              https://smudge-chi.vercel.app/mcp
             </div>
           </div>
         </aside>

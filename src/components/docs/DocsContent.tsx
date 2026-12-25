@@ -41,7 +41,7 @@ export function DocsContent({ pageId }: { pageId: DocPageId }) {
 
           <Callout type="info" title="Protocol standard">
             Smudge implements the MCP Streamable HTTP transport at{" "}
-            <span className="font-mono text-[13px] text-white">https://mcp.smudge.xyz/mcp</span>.
+            <span className="font-mono text-[13px] text-white">https://smudge-chi.vercel.app/mcp</span>.
             No local binary installation or browser extension is required.
           </Callout>
 
@@ -92,9 +92,9 @@ export function DocsContent({ pageId }: { pageId: DocPageId }) {
 
           <div className="my-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-white/[0.1] bg-[#07080D] px-4 py-3">
             <code className="break-all font-mono text-[13.5px] text-[#B3C7FF]">
-              https://mcp.smudge.xyz/mcp
+              https://smudge-chi.vercel.app/mcp
             </code>
-            <CopyButton text="https://mcp.smudge.xyz/mcp" label="Copy URL" />
+            <CopyButton text="https://smudge-chi.vercel.app/mcp" label="Copy URL" />
           </div>
 
           <Callout type="tip" title="Read tools work immediately">
@@ -400,7 +400,7 @@ export function DocsContent({ pageId }: { pageId: DocPageId }) {
 
 // Response
 {
-  "approvalUrl": "https://mcp.smudge.xyz/session/approve/8f2a...c19",
+  "approvalUrl": "https://smudge-chi.vercel.app/session/approve/8f2a...c19",
   "expiresInSeconds": 300,
   "pendingAction": "update"
 }`}
@@ -507,7 +507,7 @@ export function DocsContent({ pageId }: { pageId: DocPageId }) {
               ],
               [
                 "MCP Endpoint",
-                <code key="mcp" className="font-mono text-[#B3C7FF]">https://mcp.smudge.xyz/mcp</code>,
+                <code key="mcp" className="font-mono text-[#B3C7FF]">https://smudge-chi.vercel.app/mcp</code>,
               ],
             ]}
           />
@@ -582,7 +582,7 @@ export function DocsContent({ pageId }: { pageId: DocPageId }) {
               </h3>
               <p className="font-sans text-[14px] leading-[1.65] text-[#B9C1DC]">
                 Confirm the URL is set to{" "}
-                <span className="font-mono text-[13px] text-white">https://mcp.smudge.xyz/mcp</span>{" "}
+                <span className="font-mono text-[13px] text-white">https://smudge-chi.vercel.app/mcp</span>{" "}
                 with no trailing slash and that your host client uses{" "}
                 <span className="font-mono text-[13px] text-white">Streamable HTTP</span> rather
                 than legacy stdio-only configuration.
