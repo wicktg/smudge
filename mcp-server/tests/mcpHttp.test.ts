@@ -124,6 +124,9 @@ describe("MCP Streamable HTTP server", () => {
       "agent_get_status",
       "agent_update_limits",
       "execute_swap",
+      "grid_cancel_orders",
+      "grid_check_compatibility",
+      "grid_deploy_bot",
       "ink_get_balances",
       "ink_get_positions",
       "market_get_analysis",
@@ -644,6 +647,267 @@ describe("MCP Streamable HTTP server", () => {
       expect(payload.fundamentalsAndDerivatives.dayNotionalVolumeUsd).toBe(850_000_000);
       expect(payload.liquidityAndOrderbooks.deepMarketOrderbook.largestBidWall.price).toBe(1678);
       expect(payload.liquidityAndOrderbooks.nadoExecutionOrderbook.productId).toBe(4);
+    } finally {
+      globalThis.fetch = realFetch;
+    }
+  });
+
+  it("blocks grid_deploy_bot on trending markets and deploys customized grid rungs on ranging markets", async () => {
+    const store = new InMemoryGuardrailStore(false);
+    const agentPriv = generatePrivateKey();
+    const agent = privateKeyToAccount(agentPriv);
+    const nowMs = Date.now();
+    const nowIso = new Date(nowMs).toISOString();
+    store.seedCustomSession({
+      id: randomUUID(),
+      main_wallet_address: agent.address,
+      agent_wallet_address: agent.address,
+      encrypted_agent_private_key: encryptPrivateKey(agentPriv),
+      status: "active",
+      daily_cap_usd: 1000,
+      per_tx_cap_usd: 250,
+      daily_spent_usd: 0,
+      spend_window_reset_at: new Date(nowMs + 86_400_000).toISOString(),
+      max_slippage_bps: 50,
+      allowed_contracts: [
+        APPROVED_INK_CONTRACTS.DEX_ROUTER,
+        APPROVED_INK_CONTRACTS.NADO_ENDPOINT,
+        APPROVED_INK_CONTRACTS.XSTOCKS_ROUTER,
+      ],
+      allowed_protocols: ["dex", "nado", "xstocks"],
+      expires_at: new Date(nowMs + 86_400_000).toISOString(),
+      created_at: nowIso,
+      updated_at: nowIso,
+    });
+    setGuardrailStoreForTesting(store);
+
+    let candleMode: "trending" | "ranging" = "trending";
+    const realFetch = globalThis.fetch;
+
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+      if (url.includes("hyperliquid.xyz/info")) {
+        const body = JSON.parse(String(init?.body ?? "{}")) as { type?: string };
+        if (body.type === "metaAndAssetCtxs") {
+          return new Response(
+            JSON.stringify([
+              { universe: [{ name: "ETH", szDecimals: 4, maxLeverage: 25 }] },
+              [{ funding: "0.00001", openInterest: "100000", prevDayPx: "1600", dayNtlVlm: "500000000", premium: "0", oraclePx: "1600", markPx: "1600" }],
+            ]),
+            { status: 200, headers: { "Content-Type": "application/json" } }
+          );
+        }
+        if (body.type === "candleSnapshot") {
+          const candles = Array.from({ length: 60 }, (_, i) => {
+            const cPrice =
+              candleMode === "trending"
+                ? 1500 + i * 1.5
+                : 1600 + Math.sin(i * 0.7) * 18;
+            return {
+              t: nowMs - (60 - i) * 300_000,
+              T: nowMs - (59 - i) * 300_000 - 1,
+              s: "ETH",
+              i: "5m",
+              o: String(cPrice - 1),
+              c: String(cPrice),
+              h: String(cPrice + 3),
+              l: String(cPrice - 3),
+              v: "5000",
+              n: 120,
+            };
+          });
+          return new Response(JSON.stringify(candles), {
+            status: 200,
+            headers: { "Content-Type": "application/json" },
+          });
+        }
+        if (body.type === "l2Book") {
+          return new Response(
+            JSON.stringify({
+              coin: "ETH",
+              time: nowMs,
+              levels: [[{ px: "1599.9", sz: "50", n: 5 }], [{ px: "1600.1", sz: "50", n: 5 }]],
+            }),
+            { status: 200, headers: { "Content-Type": "application/json" } }
+          );
+        }
+        if (body.type === "fundingHistory") {
+          return new Response(JSON.stringify([]), { status: 200, headers: { "Content-Type": "application/json" } });
+        }
+      }
+      if (url.includes("gateway.prod.nado.xyz")) {
+        if (url.includes("type=subaccount_info")) {
+          return new Response(JSON.stringify({ status: "success", data: { exists: true } }), {
+            status: 200,
+            headers: { "Content-Type": "application/json" },
+          });
+        }
+        if (url.includes("/symbols")) {
+          return new Response(
+            JSON.stringify([
+              {
+                type: "perp",
+                product_id: 4,
+                symbol: "ETH-PERP",
+                trading_status: "live",
+                price_increment_x18: "10000000000000000",
+                size_increment: "1000000000000000",
+                min_size: "100000000000000000000",
+              },
+            ]),
+            { status: 200, headers: { "Content-Type": "application/json" } }
+          );
+        }
+        if (url.includes("type=all_products")) {
+          return new Response(
+            JSON.stringify({
+              status: "success",
+              data: { perp_products: [{ product_id: 4, oracle_price_x18: "1600000000000000000000" }] },
+            }),
+            { status: 200, headers: { "Content-Type": "application/json" } }
+          );
+        }
+        if (url.includes("type=market_liquidity")) {
+          return new Response(
+            JSON.stringify({
+              status: "success",
+              data: {
+                product_id: 4,
+                bids: [["1599900000000000000000", "20000000000000000000"]],
+                asks: [["1600100000000000000000", "20000000000000000000"]],
+              },
+            }),
+            { status: 200, headers: { "Content-Type": "application/json" } }
+          );
+        }
+      }
+      return realFetch(input, init);
+    }) as typeof fetch;
+
+    try {
+      const initRes = await realFetch(`${baseUrl}/mcp`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Accept: "application/json, text/event-stream",
+        },
+        body: JSON.stringify({
+          jsonrpc: "2.0",
+          id: 40,
+          method: "initialize",
+          params: {
+            protocolVersion: "2025-03-26",
+            capabilities: {},
+            clientInfo: { name: "vitest-grid-bot", version: "1.0.0" },
+          },
+        }),
+      });
+      const sessionId = initRes.headers.get("mcp-session-id")!;
+
+      // 1. Trending market -> grid_check_compatibility says compatible=false & deploy is blocked
+      const checkBadRes = await realFetch(`${baseUrl}/mcp`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Accept: "application/json, text/event-stream", "mcp-session-id": sessionId },
+        body: JSON.stringify({
+          jsonrpc: "2.0",
+          id: 41,
+          method: "tools/call",
+          params: { name: "grid_check_compatibility", arguments: { symbol: "ETH-PERP", interval: "5m" } },
+        }),
+      });
+      const checkBadJson = JSON.parse(
+        (parseMcpResponseBody(await checkBadRes.text()) as { result?: { content?: Array<{ text: string }> } })
+          .result?.content?.[0]?.text ?? "{}"
+      ) as { compatible: boolean; regime: string };
+      expect(checkBadJson.compatible).toBe(false);
+      expect(checkBadJson.regime).toBe("trending_up");
+
+      const blockedDeployRes = await realFetch(`${baseUrl}/mcp`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Accept: "application/json, text/event-stream", "mcp-session-id": sessionId },
+        body: JSON.stringify({
+          jsonrpc: "2.0",
+          id: 42,
+          method: "tools/call",
+          params: { name: "grid_deploy_bot", arguments: { symbol: "ETH-PERP", interval: "5m", gridCount: 4 } },
+        }),
+      });
+      const blockedDeployBody = parseMcpResponseBody(await blockedDeployRes.text()) as {
+        result?: { isError?: boolean; content?: Array<{ text: string }> };
+      };
+      expect(blockedDeployBody.result?.isError).toBe(true);
+      const blockedErr = JSON.parse(blockedDeployBody.result?.content?.[0]?.text ?? "{}") as { code: string };
+      expect(blockedErr.code).toBe("GUARDRAIL_GRID_INCOMPATIBLE");
+
+      // 2. Switch to ranging chop -> compatibility passes & customized 4-rung neutral grid deploys + cancels
+      candleMode = "ranging";
+      const checkGoodRes = await realFetch(`${baseUrl}/mcp`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Accept: "application/json, text/event-stream", "mcp-session-id": sessionId },
+        body: JSON.stringify({
+          jsonrpc: "2.0",
+          id: 43,
+          method: "tools/call",
+          params: { name: "grid_check_compatibility", arguments: { symbol: "ETH-PERP", interval: "5m", gridCount: 4 } },
+        }),
+      });
+      const checkGoodJson = JSON.parse(
+        (parseMcpResponseBody(await checkGoodRes.text()) as { result?: { content?: Array<{ text: string }> } })
+          .result?.content?.[0]?.text ?? "{}"
+      ) as { compatible: boolean; regime: string };
+      expect(checkGoodJson.compatible).toBe(true);
+      expect(checkGoodJson.regime).toBe("ranging");
+
+      const deployRes = await realFetch(`${baseUrl}/mcp`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Accept: "application/json, text/event-stream", "mcp-session-id": sessionId },
+        body: JSON.stringify({
+          jsonrpc: "2.0",
+          id: 44,
+          method: "tools/call",
+          params: {
+            name: "grid_deploy_bot",
+            arguments: {
+              symbol: "ETH-PERP",
+              interval: "5m",
+              mode: "neutral",
+              lowerPrice: 1580,
+              upperPrice: 1620,
+              gridCount: 4,
+              notionalPerOrderUsd: 110,
+              postOnly: true,
+            },
+          },
+        }),
+      });
+      const deployBody = parseMcpResponseBody(await deployRes.text()) as {
+        result?: { isError?: boolean; content?: Array<{ text: string }> };
+      };
+      expect(deployBody.result?.isError, JSON.stringify(deployBody)).not.toBe(true);
+      const deployJson = JSON.parse(deployBody.result?.content?.[0]?.text ?? "{}") as {
+        placedCount: number;
+        rungs: Array<{ side: string; orderDigest: string }>;
+      };
+      expect(deployJson.placedCount).toBe(4);
+      expect(deployJson.rungs.some((r) => r.side === "buy")).toBe(true);
+      expect(deployJson.rungs.some((r) => r.side === "sell")).toBe(true);
+
+      const cancelRes = await realFetch(`${baseUrl}/mcp`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Accept: "application/json, text/event-stream", "mcp-session-id": sessionId },
+        body: JSON.stringify({
+          jsonrpc: "2.0",
+          id: 45,
+          method: "tools/call",
+          params: { name: "grid_cancel_orders", arguments: { symbol: "ETH-PERP" } },
+        }),
+      });
+      const cancelJson = JSON.parse(
+        (parseMcpResponseBody(await cancelRes.text()) as { result?: { content?: Array<{ text: string }> } })
+          .result?.content?.[0]?.text ?? "{}"
+      ) as { status: string; productId: number };
+      expect(cancelJson.status).toBe("simulated_cancelled");
+      expect(cancelJson.productId).toBe(4);
     } finally {
       globalThis.fetch = realFetch;
     }

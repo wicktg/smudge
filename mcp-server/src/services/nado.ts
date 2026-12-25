@@ -396,6 +396,7 @@ export async function executeNadoOrder(params: {
   type: "market" | "limit";
   size: number;
   limitPrice?: number;
+  postOnly?: boolean;
   targetContract?: string;
 }) {
   const env = getEnv();
@@ -577,7 +578,12 @@ export async function executeNadoOrder(params: {
     Math.floor(Date.now() / 1000) + (params.type === "market" ? 1000 : 86400 * 30)
   );
   const nonce = genOrderNonce();
-  const appendix = params.type === "market" ? (BigInt(2) << BigInt(9)) | BigInt(1) : BigInt(1);
+  const appendix =
+    params.type === "market"
+      ? (BigInt(2) << BigInt(9)) | BigInt(1)
+      : params.postOnly
+        ? (BigInt(3) << BigInt(9)) | BigInt(1)
+        : BigInt(1);
 
   let decryptedKey: Hex | null = decryptPrivateKey(checkedSession.encrypted_agent_private_key);
   const account = privateKeyToAccount(decryptedKey);
@@ -761,4 +767,147 @@ export async function executeNadoOrder(params: {
       }),
     };
   }
+}
+
+export async function cancelNadoProductOrders(params: {
+  symbol: string;
+  mainWallet?: string;
+}) {
+  const env = getEnv();
+  const dryRun = env.DRY_RUN;
+  const base = env.NADO_API_URL.replace(/\/$/, "");
+  const store = getGuardrailStore();
+  const session = params.mainWallet
+    ? await store.getSessionForMainWallet(params.mainWallet)
+    : await store.getActiveDefaultSession();
+
+  if (!session || session.status !== "active") {
+    return {
+      ok: false as const,
+      error: makeGuardrailError(
+        "GUARDRAIL_WALLET_NOT_CONNECTED",
+        "No active dedicated agent wallet connected."
+      ),
+    };
+  }
+
+  let productId = 4;
+  let resolvedSymbol = params.symbol;
+  try {
+    const { symbols } = await fetchLiveNadoCatalog();
+    const wantedExact = params.symbol.trim().toLowerCase();
+    const wantedNorm = normalizeSymbolKey(params.symbol);
+    const match =
+      symbols.find((s) => s.symbol.toLowerCase() === wantedExact) ??
+      symbols.find((s) => normalizeSymbolKey(s.symbol) === wantedNorm);
+    if (!match) {
+      return {
+        ok: false as const,
+        error: makeGuardrailError(
+          "GUARDRAIL_NADO_UNKNOWN_SYMBOL",
+          `Unknown Nado symbol "${params.symbol}".`
+        ),
+      };
+    }
+    productId = match.product_id;
+    resolvedSymbol = match.symbol;
+  } catch (err) {
+    if (!dryRun) throw err;
+  }
+
+  const sender = toDefaultSubaccountHex(session.agent_wallet_address);
+  const nonce = genOrderNonce();
+
+  let rawKey: Hex | null = decryptPrivateKey(session.encrypted_agent_private_key);
+  const account = privateKeyToAccount(rawKey);
+  rawKey = null;
+
+  const signature = await account.signTypedData({
+    domain: {
+      name: "Nado",
+      version: "0.0.1",
+      chainId: BigInt(INK_CHAIN_ID),
+      verifyingContract: APPROVED_INK_CONTRACTS.NADO_ENDPOINT,
+    },
+    types: {
+      CancellationProducts: [
+        { name: "sender", type: "bytes32" },
+        { name: "productIds", type: "uint32[]" },
+        { name: "nonce", type: "uint64" },
+      ],
+    },
+    primaryType: "CancellationProducts",
+    message: {
+      sender,
+      productIds: [productId],
+      nonce,
+    },
+  });
+
+  if (dryRun) {
+    return {
+      ok: true as const,
+      data: {
+        chainId: INK_CHAIN_ID,
+        venue: "Nado",
+        status: "simulated_cancelled",
+        dryRun: true,
+        symbol: resolvedSymbol,
+        productId,
+        signerAddress: account.address,
+      },
+    };
+  }
+
+  const res = await fetch(`${base}/execute`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      cancel_product_orders: {
+        tx: {
+          sender,
+          productIds: [productId],
+          nonce: nonce.toString(),
+        },
+        signature,
+      },
+    }),
+    signal: AbortSignal.timeout(8000),
+  });
+  const rawText = await res.text();
+  let parsed: { status?: string; data?: { cancelled_orders?: unknown[] }; error?: string } = {};
+  try {
+    parsed = JSON.parse(rawText) as typeof parsed;
+  } catch {
+    parsed = {};
+  }
+
+  if (!res.ok || parsed.status !== "success") {
+    return {
+      ok: false as const,
+      error: makeGuardrailError(
+        "NADO_CANCEL_ERROR",
+        sanitizeErrorMessage(parsed.error || rawText || `Nado Gateway HTTP ${res.status}`),
+        { symbol: resolvedSymbol, productId }
+      ),
+    };
+  }
+
+  const cancelledCount = Array.isArray(parsed.data?.cancelled_orders)
+    ? parsed.data.cancelled_orders.length
+    : 0;
+
+  return {
+    ok: true as const,
+    data: {
+      chainId: INK_CHAIN_ID,
+      venue: "Nado",
+      status: "cancelled",
+      dryRun: false,
+      symbol: resolvedSymbol,
+      productId,
+      cancelledOrdersCount: cancelledCount,
+      signerAddress: account.address,
+    },
+  };
 }
