@@ -123,6 +123,7 @@ describe("MCP Streamable HTTP server", () => {
       "agent_connect_wallet",
       "agent_get_status",
       "agent_update_limits",
+      "evm_transfer",
       "execute_swap",
       "grid_cancel_orders",
       "grid_check_compatibility",
@@ -132,6 +133,7 @@ describe("MCP Streamable HTTP server", () => {
       "market_get_analysis",
       "nado_get_markets",
       "nado_place_order",
+      "nado_withdraw",
       "tx_status",
     ]);
 
@@ -908,6 +910,186 @@ describe("MCP Streamable HTTP server", () => {
       ) as { status: string; productId: number };
       expect(cancelJson.status).toBe("simulated_cancelled");
       expect(cancelJson.productId).toBe(4);
+    } finally {
+      globalThis.fetch = realFetch;
+    }
+  });
+
+  it("withdraws all Nado balance back to EVM (or V2 recipient) and transfers EVM balances cleanly", async () => {
+    const store = new InMemoryGuardrailStore(false);
+    const agentPriv = generatePrivateKey();
+    const agent = privateKeyToAccount(agentPriv);
+    const otherAddr = privateKeyToAccount(generatePrivateKey()).address;
+    const nowMs = Date.now();
+    const nowIso = new Date(nowMs).toISOString();
+    store.seedCustomSession({
+      id: randomUUID(),
+      main_wallet_address: agent.address,
+      agent_wallet_address: agent.address,
+      encrypted_agent_private_key: encryptPrivateKey(agentPriv),
+      status: "active",
+      daily_cap_usd: 500,
+      per_tx_cap_usd: 250,
+      daily_spent_usd: 0,
+      spend_window_reset_at: new Date(nowMs + 86_400_000).toISOString(),
+      max_slippage_bps: 50,
+      allowed_contracts: [
+        APPROVED_INK_CONTRACTS.DEX_ROUTER,
+        APPROVED_INK_CONTRACTS.NADO_ENDPOINT,
+        APPROVED_INK_CONTRACTS.XSTOCKS_ROUTER,
+      ],
+      allowed_protocols: ["dex", "nado", "xstocks"],
+      expires_at: new Date(nowMs + 86_400_000).toISOString(),
+      created_at: nowIso,
+      updated_at: nowIso,
+    });
+    setGuardrailStoreForTesting(store);
+
+    const realFetch = globalThis.fetch;
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+      if (url.includes("gateway.prod.nado.xyz")) {
+        if (url.includes("type=subaccount_info")) {
+          return new Response(JSON.stringify({ status: "success", data: { exists: true } }), {
+            status: 200,
+            headers: { "Content-Type": "application/json" },
+          });
+        }
+        if (url.includes("/symbols")) {
+          return new Response(
+            JSON.stringify([{ type: "spot", product_id: 0, symbol: "USDT0", trading_status: "not_tradable" }]),
+            { status: 200, headers: { "Content-Type": "application/json" } }
+          );
+        }
+        if (url.includes("type=all_products")) {
+          return new Response(
+            JSON.stringify({
+              status: "success",
+              data: {
+                spot_products: [
+                  {
+                    product_id: 0,
+                    config: {
+                      token: "0x0200c29006150606b650577bbe7b6248f58470c1",
+                      withdraw_fee_x18: "1000000000000000000",
+                    },
+                  },
+                ],
+              },
+            }),
+            { status: 200, headers: { "Content-Type": "application/json" } }
+          );
+        }
+        if (url.includes("type=nonces")) {
+          return new Response(JSON.stringify({ status: "success", data: { tx_nonce: "7" } }), {
+            status: 200,
+            headers: { "Content-Type": "application/json" },
+          });
+        }
+        if (url.includes("type=max_withdrawable")) {
+          return new Response(
+            JSON.stringify({ status: "success", data: { max_withdrawable: "5962436306015006297" } }),
+            { status: 200, headers: { "Content-Type": "application/json" } }
+          );
+        }
+      }
+      return realFetch(input, init);
+    }) as typeof fetch;
+
+    try {
+      const initRes = await realFetch(`${baseUrl}/mcp`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Accept: "application/json, text/event-stream",
+        },
+        body: JSON.stringify({
+          jsonrpc: "2.0",
+          id: 50,
+          method: "initialize",
+          params: {
+            protocolVersion: "2025-03-26",
+            capabilities: {},
+            clientInfo: { name: "vitest-withdraw-transfer", version: "1.0.0" },
+          },
+        }),
+      });
+      const sessionId = initRes.headers.get("mcp-session-id")!;
+
+      // 1. Withdraw all USDT0 back to burner EVM address (6 decimals floored from 5.962436306e18)
+      const wRes = await realFetch(`${baseUrl}/mcp`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Accept: "application/json, text/event-stream", "mcp-session-id": sessionId },
+        body: JSON.stringify({
+          jsonrpc: "2.0",
+          id: 51,
+          method: "tools/call",
+          params: { name: "nado_withdraw", arguments: { asset: "USDT0", withdrawAll: true } },
+        }),
+      });
+      const wBody = parseMcpResponseBody(await wRes.text()) as {
+        result?: { isError?: boolean; content?: Array<{ text: string }> };
+      };
+      expect(wBody.result?.isError, JSON.stringify(wBody)).not.toBe(true);
+      const wJson = JSON.parse(wBody.result?.content?.[0]?.text ?? "{}") as {
+        method: string;
+        amount: string;
+        destinationAddress: string;
+        nonce: string;
+      };
+      expect(wJson.method).toBe("withdraw_collateral");
+      expect(wJson.amount).toBe("5.962436");
+      expect(wJson.destinationAddress.toLowerCase()).toBe(agent.address.toLowerCase());
+      expect(wJson.nonce).toBe("7");
+
+      // 2. Withdraw explicit amount directly to another EVM address via withdraw_collateral_v2
+      const w2Res = await realFetch(`${baseUrl}/mcp`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Accept: "application/json, text/event-stream", "mcp-session-id": sessionId },
+        body: JSON.stringify({
+          jsonrpc: "2.0",
+          id: 52,
+          method: "tools/call",
+          params: {
+            name: "nado_withdraw",
+            arguments: { asset: "USDT0", amount: 2.5, recipientAddress: otherAddr },
+          },
+        }),
+      });
+      const w2Json = JSON.parse(
+        (parseMcpResponseBody(await w2Res.text()) as { result?: { content?: Array<{ text: string }> } })
+          .result?.content?.[0]?.text ?? "{}"
+      ) as { method: string; amount: string; destinationAddress: string };
+      expect(w2Json.method).toBe("withdraw_collateral_v2");
+      expect(w2Json.amount).toBe("2.5");
+      expect(w2Json.destinationAddress.toLowerCase()).toBe(otherAddr.toLowerCase());
+
+      // 3. Transfer from EVM wallet to another EVM address
+      const tRes = await realFetch(`${baseUrl}/mcp`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Accept: "application/json, text/event-stream", "mcp-session-id": sessionId },
+        body: JSON.stringify({
+          jsonrpc: "2.0",
+          id: 53,
+          method: "tools/call",
+          params: {
+            name: "evm_transfer",
+            arguments: { asset: "USDT0", toAddress: otherAddr, amount: 5 },
+          },
+        }),
+      });
+      const tBody = parseMcpResponseBody(await tRes.text()) as {
+        result?: { isError?: boolean; content?: Array<{ text: string }> };
+      };
+      expect(tBody.result?.isError, JSON.stringify(tBody)).not.toBe(true);
+      const tJson = JSON.parse(tBody.result?.content?.[0]?.text ?? "{}") as {
+        status: string;
+        toAddress: string;
+        txHash: string;
+      };
+      expect(tJson.status).toBe("simulated_transferred");
+      expect(tJson.toAddress.toLowerCase()).toBe(otherAddr.toLowerCase());
+      expect(tJson.txHash).toMatch(/^0x[0-9a-f]{64}$/);
     } finally {
       globalThis.fetch = realFetch;
     }

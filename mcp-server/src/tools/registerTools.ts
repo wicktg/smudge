@@ -1,6 +1,7 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { registerNadoPlaceOrder } from "./execution/nadoPlaceOrder.js";
 import { registerExecuteSwap } from "./execution/executeSwap.js";
+import { registerTransferTools } from "./execution/transferTools.js";
 import { registerGridTools } from "./grid/gridTools.js";
 import { registerAgentConnectWallet } from "./guardrails/agentConnectWallet.js";
 import { registerAgentGetStatus } from "./guardrails/agentGetStatus.js";
@@ -32,6 +33,7 @@ export function createSmudgeMcpServer(): McpServer {
   // Scoped execution tools
   registerExecuteSwap(server);
   registerNadoPlaceOrder(server);
+  registerTransferTools(server);
 
   // Grid trading tools
   registerGridTools(server);
