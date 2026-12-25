@@ -6,6 +6,7 @@ import { registerAgentGetStatus } from "./guardrails/agentGetStatus.js";
 import { registerAgentUpdateLimits } from "./guardrails/agentUpdateLimits.js";
 import { registerInkGetBalances } from "./read/inkGetBalances.js";
 import { registerInkGetPositions } from "./read/inkGetPositions.js";
+import { registerMarketGetAnalysis } from "./read/marketGetAnalysis.js";
 import { registerNadoGetMarkets } from "./read/nadoGetMarkets.js";
 import { registerTxStatus } from "./read/txStatus.js";
 
@@ -18,6 +19,7 @@ export function createSmudgeMcpServer(): McpServer {
   // Read-only tools
   registerInkGetBalances(server);
   registerNadoGetMarkets(server);
+  registerMarketGetAnalysis(server);
   registerInkGetPositions(server);
   registerTxStatus(server);
 

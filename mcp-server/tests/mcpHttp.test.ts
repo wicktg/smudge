@@ -126,6 +126,7 @@ describe("MCP Streamable HTTP server", () => {
       "execute_swap",
       "ink_get_balances",
       "ink_get_positions",
+      "market_get_analysis",
       "nado_get_markets",
       "nado_place_order",
       "tx_status",
@@ -466,6 +467,183 @@ describe("MCP Streamable HTTP server", () => {
       expect(okPayload.productId).toBe(4);
       expect(okPayload.orderDigest).toMatch(/^0x[0-9a-f]{64}$/);
       expect(okPayload.notionalUsd).toBe("160.00");
+    } finally {
+      globalThis.fetch = realFetch;
+    }
+  });
+
+  it("computes TA candles, L2 orderbook liquidity, and derivatives FA in market_get_analysis", async () => {
+    const realFetch = globalThis.fetch;
+    const now = Date.now();
+    const mockCandles = Array.from({ length: 65 }, (_, i) => {
+      const base = 1550 + i * 2;
+      return {
+        t: now - (65 - i) * 3_600_000,
+        T: now - (64 - i) * 3_600_000 - 1,
+        s: "ETH",
+        i: "1h",
+        o: String(base),
+        c: String(base + 1.5),
+        h: String(base + 4),
+        l: String(base - 2),
+        v: String(10000 + i * 100),
+        n: 400 + i,
+      };
+    });
+
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+      if (url.includes("hyperliquid.xyz/info")) {
+        const body = JSON.parse(String(init?.body ?? "{}")) as { type?: string };
+        if (body.type === "metaAndAssetCtxs") {
+          return new Response(
+            JSON.stringify([
+              { universe: [{ name: "ETH", szDecimals: 4, maxLeverage: 25 }] },
+              [
+                {
+                  funding: "0.0000125",
+                  openInterest: "450000",
+                  prevDayPx: "1600.0",
+                  dayNtlVlm: "850000000.0",
+                  premium: "-0.0002",
+                  oraclePx: "1680.0",
+                  markPx: "1679.6",
+                  impactPxs: ["1679.5", "1679.7"],
+                },
+              ],
+            ]),
+            { status: 200, headers: { "Content-Type": "application/json" } }
+          );
+        }
+        if (body.type === "candleSnapshot") {
+          return new Response(JSON.stringify(mockCandles), {
+            status: 200,
+            headers: { "Content-Type": "application/json" },
+          });
+        }
+        if (body.type === "l2Book") {
+          return new Response(
+            JSON.stringify({
+              coin: "ETH",
+              time: now,
+              levels: [
+                [
+                  { px: "1679.5", sz: "120", n: 10 },
+                  { px: "1678.0", sz: "300", n: 22 },
+                ],
+                [
+                  { px: "1679.7", sz: "90", n: 8 },
+                  { px: "1681.0", sz: "250", n: 18 },
+                ],
+              ],
+            }),
+            { status: 200, headers: { "Content-Type": "application/json" } }
+          );
+        }
+        if (body.type === "fundingHistory") {
+          return new Response(
+            JSON.stringify([
+              { coin: "ETH", fundingRate: "0.00001", premium: "-0.0002", time: now - 3_600_000 },
+              { coin: "ETH", fundingRate: "0.0000125", premium: "-0.0002", time: now },
+            ]),
+            { status: 200, headers: { "Content-Type": "application/json" } }
+          );
+        }
+      }
+      if (url.includes("gateway.prod.nado.xyz")) {
+        if (url.includes("/symbols")) {
+          return new Response(
+            JSON.stringify([
+              { type: "perp", product_id: 4, symbol: "ETH-PERP", trading_status: "live" },
+            ]),
+            { status: 200, headers: { "Content-Type": "application/json" } }
+          );
+        }
+        if (url.includes("type=all_products")) {
+          return new Response(
+            JSON.stringify({
+              status: "success",
+              data: { perp_products: [{ product_id: 4, oracle_price_x18: "1680000000000000000000" }] },
+            }),
+            { status: 200, headers: { "Content-Type": "application/json" } }
+          );
+        }
+        if (url.includes("type=market_liquidity")) {
+          return new Response(
+            JSON.stringify({
+              status: "success",
+              data: {
+                product_id: 4,
+                bids: [["1679500000000000000000", "25000000000000000000"]],
+                asks: [["1679800000000000000000", "30000000000000000000"]],
+              },
+            }),
+            { status: 200, headers: { "Content-Type": "application/json" } }
+          );
+        }
+      }
+      return realFetch(input, init);
+    }) as typeof fetch;
+
+    try {
+      const initRes = await realFetch(`${baseUrl}/mcp`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Accept: "application/json, text/event-stream",
+        },
+        body: JSON.stringify({
+          jsonrpc: "2.0",
+          id: 30,
+          method: "initialize",
+          params: {
+            protocolVersion: "2025-03-26",
+            capabilities: {},
+            clientInfo: { name: "vitest-market-analysis", version: "1.0.0" },
+          },
+        }),
+      });
+      const sessionId = initRes.headers.get("mcp-session-id")!;
+
+      const res = await realFetch(`${baseUrl}/mcp`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Accept: "application/json, text/event-stream",
+          "mcp-session-id": sessionId,
+        },
+        body: JSON.stringify({
+          jsonrpc: "2.0",
+          id: 31,
+          method: "tools/call",
+          params: {
+            name: "market_get_analysis",
+            arguments: { symbol: "ETH-PERP", interval: "1h", candleLimit: 20, depthLevels: 5 },
+          },
+        }),
+      });
+      const body = parseMcpResponseBody(await res.text()) as {
+        result?: { isError?: boolean; content?: Array<{ text: string }> };
+      };
+      expect(body.result?.isError, JSON.stringify(body)).not.toBe(true);
+      const payload = JSON.parse(body.result?.content?.[0]?.text ?? "{}") as {
+        source: string;
+        technicalAnalysis: { trendBias: string; ema9: number; rsi14: number; recentCandles: unknown[] };
+        fundamentalsAndDerivatives: { openInterestUsd: number; dayNotionalVolumeUsd: number };
+        liquidityAndOrderbooks: {
+          deepMarketOrderbook: { largestBidWall: { price: number }; spreadBps: number };
+          nadoExecutionOrderbook: { productId: number };
+        };
+      };
+      expect(payload.source).toBe("smudge-market-intelligence");
+      expect(payload.technicalAnalysis.trendBias).toBe("bullish");
+      expect(payload.technicalAnalysis.ema9).toBeGreaterThan(1600);
+      expect(payload.technicalAnalysis.rsi14).toBeGreaterThan(50);
+      expect(payload.technicalAnalysis.recentCandles.length).toBe(20);
+      expect(payload.fundamentalsAndDerivatives.openInterestUsd).toBeGreaterThan(100_000_000);
+      expect(payload.fundamentalsAndDerivatives.dayNotionalVolumeUsd).toBe(850_000_000);
+      expect(payload.liquidityAndOrderbooks.deepMarketOrderbook.largestBidWall.price).toBe(1678);
+      expect(payload.liquidityAndOrderbooks.nadoExecutionOrderbook.productId).toBe(4);
     } finally {
       globalThis.fetch = realFetch;
     }
