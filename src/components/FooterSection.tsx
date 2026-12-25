@@ -31,7 +31,7 @@ export function FooterSection() {
         {/* Below that: X and Docs */}
         <div className="mt-5 flex items-center justify-center gap-2 sm:mt-6 sm:gap-3">
           <a
-            href="https://x.com"
+            href="https://x.com/smudgemcp"
             target="_blank"
             rel="noopener noreferrer"
             aria-label="Smudge on X"
