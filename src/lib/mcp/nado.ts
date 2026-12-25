@@ -4,9 +4,11 @@ import {
   getNadoApiUrl,
   getNadoArchiveUrl,
   INK_CHAIN_ID,
+  isDryRun,
 } from "./config";
 import { sendScopedTransaction } from "./ink";
-import { validateAndReserveExecution } from "./validator";
+import { getActiveDefaultSession, getSessionForWallet, getSupabaseClient } from "./supabase";
+import { makeGuardrailError, validateAndReserveExecution } from "./validator";
 
 const NADO_ORDER_ABI = parseAbi([
   "function placeOrder(string symbol, uint8 side, uint8 orderType, uint256 size, uint256 limitPrice) external",
@@ -224,6 +226,29 @@ interface SubaccountInfoResponse {
   };
 }
 
+export async function checkNadoSubaccountExists(
+  walletAddress: string
+): Promise<{ known: boolean; exists: boolean; subaccount: `0x${string}` }> {
+  const base = getNadoApiUrl();
+  const subaccount = toDefaultSubaccountHex(walletAddress);
+  try {
+    const subInfo = await fetchJsonWithTimeout<SubaccountInfoResponse>(
+      `${base}/query?type=subaccount_info&subaccount=${subaccount}`
+    );
+    return {
+      known: true,
+      exists: Boolean(subInfo.data?.exists),
+      subaccount,
+    };
+  } catch {
+    return {
+      known: false,
+      exists: false,
+      subaccount,
+    };
+  }
+}
+
 export async function fetchInkPositions(walletAddress: string) {
   const base = getNadoApiUrl();
   const subaccount = toDefaultSubaccountHex(walletAddress);
@@ -288,11 +313,18 @@ export async function fetchInkPositions(walletAddress: string) {
     });
   }
 
+  const subaccountExists = Boolean(subInfo.data?.exists);
+
   return {
     chainId: INK_CHAIN_ID,
     address: walletAddress,
     subaccount,
-    subaccountExists: Boolean(subInfo.data?.exists),
+    subaccountExists,
+    ...(subaccountExists
+      ? {}
+      : {
+          note: "No Nado margin account found yet. Create and fund your Nado subaccount on https://app.nado.xyz using this wallet before placing Nado orders.",
+        }),
     source: base,
     positions,
   };
@@ -308,6 +340,30 @@ export async function executeNadoOrder(params: {
   targetContract?: string;
   baseUrl?: string;
 }) {
+  if (getSupabaseClient()) {
+    const session = params.mainWallet
+      ? await getSessionForWallet(params.mainWallet)
+      : await getActiveDefaultSession();
+
+    if (session && session.status === "active") {
+      const subStatus = await checkNadoSubaccountExists(session.agent_wallet_address);
+      if (!subStatus.exists && (subStatus.known || !isDryRun())) {
+        return {
+          ok: false as const,
+          error: makeGuardrailError(
+            "GUARDRAIL_NADO_NO_SUBACCOUNT",
+            "No Nado margin account found yet. Create and fund your Nado margin account on https://app.nado.xyz using your dedicated agent wallet before placing Nado orders.",
+            {
+              agentWalletAddress: session.agent_wallet_address,
+              subaccount: subStatus.subaccount,
+              nadoAppUrl: "https://app.nado.xyz",
+            }
+          ),
+        };
+      }
+    }
+  }
+
   let livePrice: number | null = params.limitPrice ?? null;
   if (livePrice === null) {
     try {

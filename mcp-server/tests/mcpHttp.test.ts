@@ -206,4 +206,121 @@ describe("MCP Streamable HTTP server", () => {
     const errJson = JSON.parse(blockedBody.result?.content?.[0]?.text ?? "{}") as { code: string };
     expect(errJson.code).toBe("GUARDRAIL_SESSION_INACTIVE");
   });
+
+  it("blocks nado_place_order with GUARDRAIL_NADO_NO_SUBACCOUNT when subaccountExists is false without consuming spend cap", async () => {
+    const store = new InMemoryGuardrailStore(false);
+    const agentPriv = generatePrivateKey();
+    const agent = privateKeyToAccount(agentPriv);
+    const now = new Date();
+    store.seedCustomSession({
+      id: randomUUID(),
+      main_wallet_address: agent.address,
+      agent_wallet_address: agent.address,
+      encrypted_agent_private_key: encryptPrivateKey(agentPriv),
+      status: "active",
+      daily_cap_usd: 500,
+      per_tx_cap_usd: 250,
+      daily_spent_usd: 0,
+      spend_window_reset_at: new Date(now.getTime() + 86_400_000).toISOString(),
+      max_slippage_bps: 50,
+      allowed_contracts: [
+        APPROVED_INK_CONTRACTS.DEX_ROUTER,
+        APPROVED_INK_CONTRACTS.NADO_ENDPOINT,
+        APPROVED_INK_CONTRACTS.XSTOCKS_ROUTER,
+      ],
+      allowed_protocols: ["dex", "nado", "xstocks"],
+      expires_at: new Date(now.getTime() + 86_400_000).toISOString(),
+      created_at: now.toISOString(),
+      updated_at: now.toISOString(),
+    });
+    setGuardrailStoreForTesting(store);
+
+    const realFetch = globalThis.fetch;
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+      if (url.includes("type=subaccount_info")) {
+        return new Response(JSON.stringify({ status: "success", data: { exists: false } }), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        });
+      }
+      return realFetch(input, init);
+    }) as typeof fetch;
+
+    try {
+      const initRes = await realFetch(`${baseUrl}/mcp`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Accept: "application/json, text/event-stream",
+        },
+        body: JSON.stringify({
+          jsonrpc: "2.0",
+          id: 10,
+          method: "initialize",
+          params: {
+            protocolVersion: "2025-03-26",
+            capabilities: {},
+            clientInfo: { name: "vitest-nado-precheck", version: "1.0.0" },
+          },
+        }),
+      });
+      const sessionId = initRes.headers.get("mcp-session-id")!;
+
+      const orderRes = await realFetch(`${baseUrl}/mcp`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Accept: "application/json, text/event-stream",
+          "mcp-session-id": sessionId,
+        },
+        body: JSON.stringify({
+          jsonrpc: "2.0",
+          id: 11,
+          method: "tools/call",
+          params: {
+            name: "nado_place_order",
+            arguments: { symbol: "ETH-PERP", side: "buy", type: "limit", size: 0.1, limitPrice: 2500 },
+          },
+        }),
+      });
+      const orderBody = parseMcpResponseBody(await orderRes.text()) as {
+        result?: { isError?: boolean; content?: Array<{ text: string }> };
+      };
+      expect(orderBody.result?.isError).toBe(true);
+      const errJson = JSON.parse(orderBody.result?.content?.[0]?.text ?? "{}") as {
+        code: string;
+        message: string;
+      };
+      expect(errJson.code).toBe("GUARDRAIL_NADO_NO_SUBACCOUNT");
+      expect(errJson.message).toContain("No Nado margin account found yet");
+
+      const statusRes = await realFetch(`${baseUrl}/mcp`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Accept: "application/json, text/event-stream",
+          "mcp-session-id": sessionId,
+        },
+        body: JSON.stringify({
+          jsonrpc: "2.0",
+          id: 12,
+          method: "tools/call",
+          params: {
+            name: "agent_get_status",
+            arguments: {},
+          },
+        }),
+      });
+      const statusBody = parseMcpResponseBody(await statusRes.text()) as {
+        result?: { content?: Array<{ text: string }> };
+      };
+      const statusJson = JSON.parse(statusBody.result?.content?.[0]?.text ?? "{}") as {
+        dailySpentUsd: number;
+      };
+      expect(statusJson.dailySpentUsd).toBe(0);
+    } finally {
+      globalThis.fetch = realFetch;
+    }
+  });
 });
