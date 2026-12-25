@@ -26,6 +26,25 @@ export interface ScopedSessionRecord {
   updated_at: string;
 }
 
+export type SupabaseKeyRole = "service_role" | "anon_key_wrong" | "publishable_key_wrong" | "unknown" | "missing";
+
+export function inspectSupabaseKeyRole(rawKey = process.env.SUPABASE_SERVICE_ROLE_KEY?.trim()): SupabaseKeyRole {
+  if (!rawKey) return "missing";
+  if (rawKey.startsWith("sb_publishable_")) return "publishable_key_wrong";
+  if (rawKey.startsWith("sb_secret_")) return "service_role";
+  const parts = rawKey.split(".");
+  if (parts.length === 3) {
+    try {
+      const payload = JSON.parse(Buffer.from(parts[1], "base64url").toString("utf8")) as { role?: string };
+      if (payload.role === "service_role") return "service_role";
+      if (payload.role === "anon" || payload.role === "authenticated") return "anon_key_wrong";
+    } catch {
+      return "unknown";
+    }
+  }
+  return "unknown";
+}
+
 export function getSupabaseClient(): SupabaseClient | null {
   const url = process.env.SUPABASE_URL?.trim();
   const key = process.env.SUPABASE_SERVICE_ROLE_KEY?.trim();
@@ -83,6 +102,13 @@ export async function connectDedicatedWalletSession(params: {
 }): Promise<ScopedSessionRecord> {
   const sb = getSupabaseClient();
   if (!sb) throw new Error("Supabase credentials are not configured on the server.");
+
+  const keyRole = inspectSupabaseKeyRole();
+  if (keyRole === "anon_key_wrong" || keyRole === "publishable_key_wrong") {
+    throw new Error(
+      "SUPABASE_SERVICE_ROLE_KEY is set to a public/anon key instead of the service_role secret key. Replace SUPABASE_SERVICE_ROLE_KEY with the service_role (or sb_secret_) key from Supabase Dashboard -> Settings -> API Keys and redeploy."
+    );
+  }
 
   const account = privateKeyToAccount(params.agentPrivateKey);
   const encrypted = encryptPrivateKey(params.agentPrivateKey);
@@ -152,7 +178,13 @@ export async function connectDedicatedWalletSession(params: {
     .single();
 
   if (error || !data) {
-    throw new Error(`Failed to store dedicated agent wallet: ${error?.message ?? "unknown error"}`);
+    const msg = error?.message ?? "unknown error";
+    if (msg.toLowerCase().includes("row-level security")) {
+      throw new Error(
+        `Failed to store dedicated agent wallet: ${msg}. Verify SUPABASE_SERVICE_ROLE_KEY is set to the Supabase service_role (or sb_secret_) key, not the anon/publishable key.`
+      );
+    }
+    throw new Error(`Failed to store dedicated agent wallet: ${msg}`);
   }
   return data as ScopedSessionRecord;
 }

@@ -1,5 +1,5 @@
 import { getPublicBaseUrl, INK_CHAIN_ID, isDryRun } from "@/lib/mcp/config";
-import { getSupabaseClient } from "@/lib/mcp/supabase";
+import { getSupabaseClient, inspectSupabaseKeyRole } from "@/lib/mcp/supabase";
 
 export async function GET(req: Request) {
   return Response.json({
@@ -10,5 +10,6 @@ export async function GET(req: Request) {
     chainId: INK_CHAIN_ID,
     dryRun: isDryRun(),
     store: getSupabaseClient() ? "supabase" : "unconfigured",
+    supabaseKeyRole: inspectSupabaseKeyRole(),
   });
 }
