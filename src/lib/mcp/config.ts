@@ -72,11 +72,23 @@ export const INK_TOKENS = {
     decimals: 6,
     fallbackUsdPrice: 1.0,
   },
+  USDC: {
+    symbol: "USDC",
+    address: getAddress("0x2d270e6886d130d724215a266106e6832161eaed"),
+    decimals: 6,
+    fallbackUsdPrice: 1.0,
+  },
+  KBTC: {
+    symbol: "KBTC",
+    address: getAddress("0x73e0c0d45e048d25fc26fa3159b0aa04bfa4db98"),
+    decimals: 8,
+    fallbackUsdPrice: 88000.0,
+  },
   WSPYX: {
     symbol: "wSPYx",
-    address: getAddress("0x7f39c581f595b53c5cb19bd0b3f8da6c935e2ca0"),
+    address: getAddress("0xe7e553cd128f0011777323a0b44a7b96ea1cb540"),
     decimals: 18,
-    fallbackUsdPrice: 747.0,
+    fallbackUsdPrice: 590.0,
   },
 } as const satisfies Record<string, InkTokenInfo>;
 
@@ -86,9 +98,12 @@ export function findInkToken(symbol: string): InkTokenInfo | undefined {
 }
 
 export const APPROVED_INK_CONTRACTS = {
-  DEX_ROUTER: getAddress("0x1111111254eeb25477b68fb85ed929f73a960582"),
+  // KyberSwap MetaAggregationRouterV2 on Ink Chain (57073)
+  DEX_ROUTER: getAddress("0x6131B5fae19EA4f9D964eAc0408E4408b66337b5"),
+  // Live Nado Ink Chain (57073) Endpoint contract from /query?type=contracts
   NADO_ENDPOINT: getAddress("0x05ec92d78ed421f3d3ada77ffde167106565974e"),
-  XSTOCKS_ROUTER: getAddress("0x3333333333333333333333333333333333333333"),
+  // KyberSwap MetaAggregationRouterV2 on Ink Chain (57073) for on-chain xStocks swaps
+  XSTOCKS_ROUTER: getAddress("0x6131B5fae19EA4f9D964eAc0408E4408b66337b5"),
 } as const;
 
 export function getInkPublicClient() {

@@ -1,4 +1,6 @@
-import { encodeFunctionData, formatUnits, parseAbi, parseUnits } from "viem";
+import { createHash } from "node:crypto";
+import { formatUnits, getAddress, parseUnits, type Address, type Hex } from "viem";
+import { privateKeyToAccount } from "viem/accounts";
 import {
   APPROVED_INK_CONTRACTS,
   getNadoApiUrl,
@@ -6,19 +8,26 @@ import {
   INK_CHAIN_ID,
   isDryRun,
 } from "./config";
-import { sendScopedTransaction } from "./ink";
-import { getActiveDefaultSession, getSessionForWallet, getSupabaseClient } from "./supabase";
+import { decryptPrivateKey, sanitizeErrorMessage } from "./crypto";
+import {
+  getActiveDefaultSession,
+  getSessionForWallet,
+  getSupabaseClient,
+  logAuditEvent,
+  refundDailySpend,
+} from "./supabase";
 import { makeGuardrailError, validateAndReserveExecution } from "./validator";
 
-const NADO_ORDER_ABI = parseAbi([
-  "function placeOrder(string symbol, uint8 side, uint8 orderType, uint256 size, uint256 limitPrice) external",
-]);
+const ONE_E18 = BigInt("1000000000000000000");
 
 interface NadoSymbolEntry {
   type: "spot" | "perp";
   product_id: number;
   symbol: string;
   trading_status: string;
+  price_increment_x18?: string;
+  size_increment?: string;
+  min_size?: string;
 }
 
 interface NadoProductEntry {
@@ -330,6 +339,26 @@ export async function fetchInkPositions(walletAddress: string) {
   };
 }
 
+function getOrderVerifyingContract(productId: number): Address {
+  const hex = BigInt(productId).toString(16).padStart(40, "0");
+  return getAddress(`0x${hex}`);
+}
+
+function genOrderNonce(): bigint {
+  const recvTimeMs = BigInt(Date.now() + 90_000);
+  const randomSuffix = BigInt(Math.floor(Math.random() * 1000));
+  return (recvTimeMs << BigInt(20)) + randomSuffix;
+}
+
+function roundToIncrement(value: bigint, increment: bigint, roundUp: boolean): bigint {
+  if (increment <= BigInt(0)) return value;
+  const rem = value % increment;
+  if (rem === BigInt(0)) return value;
+  if (roundUp) return value - rem + increment;
+  const floored = value - rem;
+  return floored > BigInt(0) ? floored : increment;
+}
+
 export async function executeNadoOrder(params: {
   mainWallet?: string;
   symbol: string;
@@ -340,6 +369,9 @@ export async function executeNadoOrder(params: {
   targetContract?: string;
   baseUrl?: string;
 }) {
+  const dryRun = isDryRun();
+  const base = getNadoApiUrl();
+
   if (getSupabaseClient()) {
     const session = params.mainWallet
       ? await getSessionForWallet(params.mainWallet)
@@ -347,7 +379,7 @@ export async function executeNadoOrder(params: {
 
     if (session && session.status === "active") {
       const subStatus = await checkNadoSubaccountExists(session.agent_wallet_address);
-      if (!subStatus.exists && (subStatus.known || !isDryRun())) {
+      if (!subStatus.exists && (subStatus.known || !dryRun)) {
         return {
           ok: false as const,
           error: makeGuardrailError(
@@ -364,23 +396,138 @@ export async function executeNadoOrder(params: {
     }
   }
 
-  let livePrice: number | null = params.limitPrice ?? null;
-  if (livePrice === null) {
-    try {
-      const { markets } = await fetchNadoMarkets([params.symbol]);
-      if (markets[0]) livePrice = Number(markets[0].oraclePriceUsd);
-    } catch {
-      livePrice = null;
+  let symEntry: NadoSymbolEntry | undefined;
+  let oraclePriceNum = 0;
+
+  try {
+    const { symbols, productsById } = await fetchLiveNadoCatalog();
+    const wantedExact = params.symbol.trim().toLowerCase();
+    const wantedNorm = normalizeSymbolKey(params.symbol);
+    symEntry =
+      symbols.find((s) => s.symbol.toLowerCase() === wantedExact) ??
+      symbols.find((s) => normalizeSymbolKey(s.symbol) === wantedNorm);
+
+    if (!symEntry) {
+      return {
+        ok: false as const,
+        error: makeGuardrailError(
+          "GUARDRAIL_NADO_UNKNOWN_SYMBOL",
+          `Unknown Nado symbol "${params.symbol}". Call nado_get_markets to list live products.`,
+          { symbol: params.symbol }
+        ),
+      };
     }
-  }
-  if (livePrice === null || !Number.isFinite(livePrice) || livePrice <= 0) {
-    livePrice = await fetchLiveTokenPriceUsd(params.symbol);
-  }
-  if (livePrice === null || !Number.isFinite(livePrice) || livePrice <= 0) {
-    throw new Error(`Unable to resolve live market price for ${params.symbol} from Nado Gateway.`);
+
+    if (symEntry.trading_status !== "live") {
+      return {
+        ok: false as const,
+        error: makeGuardrailError(
+          "GUARDRAIL_NADO_MARKET_NOT_LIVE",
+          `${symEntry.symbol} is currently "${symEntry.trading_status}" on Nado and cannot accept new orders.`,
+          { symbol: symEntry.symbol, tradingStatus: symEntry.trading_status }
+        ),
+      };
+    }
+
+    const prod = productsById.get(symEntry.product_id);
+    oraclePriceNum = fromX18(prod?.oracle_price_x18 ?? prod?.risk?.price_x18);
+  } catch (err) {
+    if (!dryRun || !params.limitPrice) {
+      throw err;
+    }
+    symEntry = {
+      type: "perp",
+      product_id: 4,
+      symbol: params.symbol,
+      trading_status: "live",
+      price_increment_x18: "10000000000000000",
+      size_increment: "1000000000000000",
+      min_size: "100000000000000000000",
+    };
+    oraclePriceNum = params.limitPrice;
   }
 
-  const usdNotional = Number((params.size * livePrice).toFixed(6));
+  const sizeIncrement = BigInt(symEntry.size_increment ?? "1000000000000000");
+  const priceIncrementX18 = BigInt(symEntry.price_increment_x18 ?? "10000000000000000");
+  const minSizeX18 = BigInt(symEntry.min_size ?? "0");
+
+  const rawAmountX18 = parseUnits(params.size.toFixed(18), 18);
+  if (sizeIncrement > BigInt(0) && rawAmountX18 < sizeIncrement) {
+    return {
+      ok: false as const,
+      error: makeGuardrailError(
+        "GUARDRAIL_NADO_INVALID_SIZE",
+        `Order size ${params.size} is below Nado's minimum size step (${formatUnits(sizeIncrement, 18)}) for ${symEntry.symbol}.`,
+        {
+          symbol: symEntry.symbol,
+          sizeIncrement: formatUnits(sizeIncrement, 18),
+        }
+      ),
+    };
+  }
+  const absAmountX18 = roundToIncrement(rawAmountX18, sizeIncrement, false);
+  const signedAmountX18 = params.side === "buy" ? absAmountX18 : -absAmountX18;
+  const effectiveSizeStr = formatUnits(absAmountX18, 18);
+
+  let rawPriceX18: bigint;
+  if (params.type === "limit") {
+    if (!params.limitPrice || !Number.isFinite(params.limitPrice) || params.limitPrice <= 0) {
+      return {
+        ok: false as const,
+        error: makeGuardrailError(
+          "INVALID_ORDER_PARAMS",
+          "limitPrice must be a positive number when order type is 'limit'."
+        ),
+      };
+    }
+    rawPriceX18 = parseUnits(params.limitPrice.toFixed(18), 18);
+  } else {
+    let refPriceX18 = BigInt(0);
+    try {
+      const mp = await fetchJsonWithTimeout<{
+        status: string;
+        data?: { bid_x18?: string; ask_x18?: string };
+      }>(`${base}/query?type=market_price&product_id=${symEntry.product_id}`);
+      const quoteStr = params.side === "buy" ? mp.data?.ask_x18 : mp.data?.bid_x18;
+      if (quoteStr) refPriceX18 = BigInt(quoteStr);
+    } catch {
+      refPriceX18 = BigInt(0);
+    }
+    if (refPriceX18 <= BigInt(0) && oraclePriceNum > 0) {
+      refPriceX18 = parseUnits(oraclePriceNum.toFixed(18), 18);
+    }
+    if (refPriceX18 <= BigInt(0)) {
+      throw new Error(`Unable to resolve live market price for ${symEntry.symbol} from Nado Gateway.`);
+    }
+    // Apply 0.5% market crossing band (matching Nado SDK place_market_order FOK behavior)
+    rawPriceX18 =
+      params.side === "buy"
+        ? (refPriceX18 * BigInt(1005)) / BigInt(1000)
+        : (refPriceX18 * BigInt(995)) / BigInt(1000);
+  }
+
+  const priceX18 = roundToIncrement(rawPriceX18, priceIncrementX18, params.side === "buy");
+  const effectivePriceUsdNum = Number(formatUnits(priceX18, 18));
+  const orderNotionalX18 = (absAmountX18 * priceX18) / ONE_E18;
+
+  if (minSizeX18 > BigInt(0) && orderNotionalX18 < minSizeX18) {
+    const actualUsd = Number(formatUnits(orderNotionalX18, 18));
+    const minUsd = Number(formatUnits(minSizeX18, 18));
+    return {
+      ok: false as const,
+      error: makeGuardrailError(
+        "GUARDRAIL_NADO_MIN_SIZE",
+        `Order notional ($${actualUsd.toFixed(2)}) is below Nado's minimum order notional of $${minUsd.toFixed(2)} for ${symEntry.symbol}. Increase size or limitPrice so size * price >= $${minUsd.toFixed(2)}.`,
+        {
+          symbol: symEntry.symbol,
+          orderNotionalUsd: actualUsd.toFixed(2),
+          minimumNotionalUsd: minUsd.toFixed(2),
+        }
+      ),
+    };
+  }
+
+  const usdNotional = Number(formatUnits(orderNotionalX18, 18));
   const targetContract = params.targetContract ?? APPROVED_INK_CONTRACTS.NADO_ENDPOINT;
 
   const check = await validateAndReserveExecution({
@@ -395,42 +542,197 @@ export async function executeNadoOrder(params: {
 
   if (!check.ok) return { ok: false as const, error: check.error };
 
-  const calldata = encodeFunctionData({
-    abi: NADO_ORDER_ABI,
-    functionName: "placeOrder",
-    args: [
-      params.symbol,
-      params.side === "buy" ? 0 : 1,
-      params.type === "market" ? 0 : 1,
-      parseUnits(String(params.size), 18),
-      parseUnits(livePrice.toFixed(6), 6),
-    ],
-  });
+  const session = check.context.session;
+  const sender = toDefaultSubaccountHex(session.agent_wallet_address);
+  const verifyingContract = getOrderVerifyingContract(symEntry.product_id);
+  const expiration = BigInt(
+    Math.floor(Date.now() / 1000) + (params.type === "market" ? 1000 : 86400 * 30)
+  );
+  const nonce = genOrderNonce();
+  // Appendix v1 (bits 7..0 = 1): OrderType.FOK (2 << 9 = 1024) for market, OrderType.DEFAULT (0) for limit
+  const appendix = params.type === "market" ? (BigInt(2) << BigInt(9)) | BigInt(1) : BigInt(1);
 
-  const tx = await sendScopedTransaction({
-    session: check.context.session,
-    toolName: "nado_place_order",
-    targetContract: targetContract as `0x${string}`,
-    data: calldata,
-    usdAmount: usdNotional,
-    slippageBps: null,
-  });
+  let decryptedKey: Hex | null = decryptPrivateKey(session.encrypted_agent_private_key);
+  const account = privateKeyToAccount(decryptedKey);
+  decryptedKey = null;
 
-  return {
-    ok: true as const,
-    data: {
-      chainId: INK_CHAIN_ID,
-      status: tx.dryRun ? "simulated_open" : "open",
-      dryRun: tx.dryRun,
-      symbol: params.symbol,
-      side: params.side,
-      type: params.type,
-      size: String(params.size),
-      effectivePriceUsd: livePrice.toFixed(2),
-      notionalUsd: usdNotional.toFixed(2),
-      remainingDailyUsd: check.context.remainingDailyUsd.toFixed(2),
-      signerAddress: tx.signerAddress,
-      txHash: tx.txHash,
+  if (account.address.toLowerCase() !== session.agent_wallet_address.toLowerCase()) {
+    await refundDailySpend(session.id, usdNotional);
+    throw new Error("Scoped key integrity check failed.");
+  }
+
+  const signature = await account.signTypedData({
+    domain: {
+      name: "Nado",
+      version: "0.0.1",
+      chainId: BigInt(INK_CHAIN_ID),
+      verifyingContract,
     },
-  };
+    types: {
+      Order: [
+        { name: "sender", type: "bytes32" },
+        { name: "priceX18", type: "int128" },
+        { name: "amount", type: "int128" },
+        { name: "expiration", type: "uint64" },
+        { name: "nonce", type: "uint64" },
+        { name: "appendix", type: "uint128" },
+      ],
+    },
+    primaryType: "Order",
+    message: {
+      sender,
+      priceX18,
+      amount: signedAmountX18,
+      expiration,
+      nonce,
+      appendix,
+    },
+  });
+
+  if (dryRun) {
+    const syntheticDigest = ("0x" +
+      createHash("sha256")
+        .update(`${session.id}:${symEntry.product_id}:${nonce.toString()}:${signature}`)
+        .digest("hex")) as Hex;
+
+    await logAuditEvent({
+      sessionId: session.id,
+      toolName: "nado_place_order",
+      targetContract,
+      usdAmount: usdNotional,
+      decision: "approved",
+      txHash: syntheticDigest,
+    });
+
+    return {
+      ok: true as const,
+      data: {
+        chainId: INK_CHAIN_ID,
+        venue: "Nado",
+        status: "simulated_open",
+        dryRun: true,
+        productId: symEntry.product_id,
+        symbol: symEntry.symbol,
+        side: params.side,
+        type: params.type,
+        size: effectiveSizeStr,
+        effectivePriceUsd: effectivePriceUsdNum.toFixed(2),
+        notionalUsd: usdNotional.toFixed(2),
+        remainingDailyUsd: check.context.remainingDailyUsd.toFixed(2),
+        signerAddress: account.address,
+        orderDigest: syntheticDigest,
+      },
+    };
+  }
+
+  try {
+    const res = await fetch(`${base}/execute`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        place_order: {
+          product_id: symEntry.product_id,
+          order: {
+            sender,
+            priceX18: priceX18.toString(),
+            amount: signedAmountX18.toString(),
+            expiration: expiration.toString(),
+            nonce: nonce.toString(),
+            appendix: appendix.toString(),
+          },
+          signature,
+        },
+      }),
+      cache: "no-store",
+      signal: AbortSignal.timeout(8000),
+    });
+
+    const rawText = await res.text();
+    let parsed: {
+      status?: string;
+      data?: { digest?: string };
+      error?: string;
+      error_code?: number;
+    } = {};
+    try {
+      parsed = JSON.parse(rawText) as typeof parsed;
+    } catch {
+      parsed = {};
+    }
+
+    if (!res.ok || parsed.status !== "success") {
+      await refundDailySpend(session.id, usdNotional);
+      const errMsg = sanitizeErrorMessage(
+        parsed.error || rawText || `Nado Gateway returned HTTP ${res.status}`
+      );
+      await logAuditEvent({
+        sessionId: session.id,
+        toolName: "nado_place_order",
+        targetContract,
+        usdAmount: usdNotional,
+        decision: "failed",
+        blockReason: errMsg,
+      });
+
+      return {
+        ok: false as const,
+        error: makeGuardrailError("NADO_EXECUTE_ERROR", errMsg, {
+          productId: symEntry.product_id,
+          symbol: symEntry.symbol,
+          ...(parsed.error_code !== undefined ? { nadoErrorCode: parsed.error_code } : {}),
+          agentWalletAddress: account.address,
+        }),
+      };
+    }
+
+    const digest = parsed.data?.digest ?? "";
+    await logAuditEvent({
+      sessionId: session.id,
+      toolName: "nado_place_order",
+      targetContract,
+      usdAmount: usdNotional,
+      decision: "approved",
+      txHash: digest || undefined,
+    });
+
+    return {
+      ok: true as const,
+      data: {
+        chainId: INK_CHAIN_ID,
+        venue: "Nado",
+        status: params.type === "market" ? "filled_or_submitted" : "open",
+        dryRun: false,
+        productId: symEntry.product_id,
+        symbol: symEntry.symbol,
+        side: params.side,
+        type: params.type,
+        size: effectiveSizeStr,
+        effectivePriceUsd: effectivePriceUsdNum.toFixed(2),
+        notionalUsd: usdNotional.toFixed(2),
+        remainingDailyUsd: check.context.remainingDailyUsd.toFixed(2),
+        signerAddress: account.address,
+        orderDigest: digest,
+      },
+    };
+  } catch (err) {
+    await refundDailySpend(session.id, usdNotional);
+    const cleanMsg = sanitizeErrorMessage(err);
+    await logAuditEvent({
+      sessionId: session.id,
+      toolName: "nado_place_order",
+      targetContract,
+      usdAmount: usdNotional,
+      decision: "failed",
+      blockReason: cleanMsg,
+    });
+    return {
+      ok: false as const,
+      error: makeGuardrailError("NADO_EXECUTE_ERROR", cleanMsg, {
+        productId: symEntry.product_id,
+        symbol: symEntry.symbol,
+      }),
+    };
+  }
 }

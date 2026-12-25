@@ -323,4 +323,151 @@ describe("MCP Streamable HTTP server", () => {
       globalThis.fetch = realFetch;
     }
   });
+
+  it("validates Nado min_size and signs EIP-712 Nado place_order payloads when subaccount exists", async () => {
+    const store = new InMemoryGuardrailStore(false);
+    const agentPriv = generatePrivateKey();
+    const agent = privateKeyToAccount(agentPriv);
+    const now = new Date();
+    store.seedCustomSession({
+      id: randomUUID(),
+      main_wallet_address: agent.address,
+      agent_wallet_address: agent.address,
+      encrypted_agent_private_key: encryptPrivateKey(agentPriv),
+      status: "active",
+      daily_cap_usd: 500,
+      per_tx_cap_usd: 250,
+      daily_spent_usd: 0,
+      spend_window_reset_at: new Date(now.getTime() + 86_400_000).toISOString(),
+      max_slippage_bps: 50,
+      allowed_contracts: [
+        APPROVED_INK_CONTRACTS.DEX_ROUTER,
+        APPROVED_INK_CONTRACTS.NADO_ENDPOINT,
+        APPROVED_INK_CONTRACTS.XSTOCKS_ROUTER,
+      ],
+      allowed_protocols: ["dex", "nado", "xstocks"],
+      expires_at: new Date(now.getTime() + 86_400_000).toISOString(),
+      created_at: now.toISOString(),
+      updated_at: now.toISOString(),
+    });
+    setGuardrailStoreForTesting(store);
+
+    const realFetch = globalThis.fetch;
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+      if (url.includes("type=subaccount_info")) {
+        return new Response(JSON.stringify({ status: "success", data: { exists: true } }), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        });
+      }
+      if (url.includes("/symbols")) {
+        return new Response(
+          JSON.stringify([
+            {
+              type: "perp",
+              product_id: 4,
+              symbol: "ETH-PERP",
+              trading_status: "live",
+              price_increment_x18: "10000000000000000",
+              size_increment: "1000000000000000",
+              min_size: "100000000000000000000",
+            },
+          ]),
+          { status: 200, headers: { "Content-Type": "application/json" } }
+        );
+      }
+      if (url.includes("type=all_products")) {
+        return new Response(
+          JSON.stringify({
+            status: "success",
+            data: { perp_products: [{ product_id: 4, oracle_price_x18: "2000000000000000000000" }] },
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } }
+        );
+      }
+      return realFetch(input, init);
+    }) as typeof fetch;
+
+    try {
+      const initRes = await realFetch(`${baseUrl}/mcp`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Accept: "application/json, text/event-stream",
+        },
+        body: JSON.stringify({
+          jsonrpc: "2.0",
+          id: 20,
+          method: "initialize",
+          params: {
+            protocolVersion: "2025-03-26",
+            capabilities: {},
+            clientInfo: { name: "vitest-nado-eip712", version: "1.0.0" },
+          },
+        }),
+      });
+      const sessionId = initRes.headers.get("mcp-session-id")!;
+
+      // Under $100 min notional -> blocked before cap consumption
+      const smallRes = await realFetch(`${baseUrl}/mcp`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Accept: "application/json, text/event-stream",
+          "mcp-session-id": sessionId,
+        },
+        body: JSON.stringify({
+          jsonrpc: "2.0",
+          id: 21,
+          method: "tools/call",
+          params: {
+            name: "nado_place_order",
+            arguments: { symbol: "ETH-PERP", side: "buy", type: "limit", size: 0.01, limitPrice: 2000 },
+          },
+        }),
+      });
+      const smallBody = parseMcpResponseBody(await smallRes.text()) as {
+        result?: { isError?: boolean; content?: Array<{ text: string }> };
+      };
+      expect(smallBody.result?.isError).toBe(true);
+      const smallErr = JSON.parse(smallBody.result?.content?.[0]?.text ?? "{}") as { code: string };
+      expect(smallErr.code).toBe("GUARDRAIL_NADO_MIN_SIZE");
+
+      // Valid $160 order -> succeeds with EIP-712 digest
+      const okRes = await realFetch(`${baseUrl}/mcp`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Accept: "application/json, text/event-stream",
+          "mcp-session-id": sessionId,
+        },
+        body: JSON.stringify({
+          jsonrpc: "2.0",
+          id: 22,
+          method: "tools/call",
+          params: {
+            name: "nado_place_order",
+            arguments: { symbol: "ETH-PERP", side: "buy", type: "limit", size: 0.08, limitPrice: 2000 },
+          },
+        }),
+      });
+      const okBody = parseMcpResponseBody(await okRes.text()) as {
+        result?: { isError?: boolean; content?: Array<{ text: string }> };
+      };
+      expect(okBody.result?.isError, JSON.stringify(okBody)).not.toBe(true);
+      const okPayload = JSON.parse(okBody.result?.content?.[0]?.text ?? "{}") as {
+        venue: string;
+        productId: number;
+        orderDigest: string;
+        notionalUsd: string;
+      };
+      expect(okPayload.venue).toBe("Nado");
+      expect(okPayload.productId).toBe(4);
+      expect(okPayload.orderDigest).toMatch(/^0x[0-9a-f]{64}$/);
+      expect(okPayload.notionalUsd).toBe("160.00");
+    } finally {
+      globalThis.fetch = realFetch;
+    }
+  });
 });
