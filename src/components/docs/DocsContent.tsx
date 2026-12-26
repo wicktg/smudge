@@ -149,7 +149,10 @@ export function DocsContent({ pageId }: { pageId: DocPageId }) {
 
           <Callout type="warning" title="Primary wallet isolation rule">
             Always create a fresh dedicated wallet for Smudge MCP. Treat the funds deposited into
-            that agent wallet as your hard ceiling.
+            that agent wallet as your hard ceiling. Any occasional{" "}
+            <span className="font-mono text-white">$SMUDGE</span> drops to active users are sent
+            directly to that connected agent wallet on Ink Chain; never connect your primary wallet
+            or interact with third-party claim sites.
           </Callout>
 
           <SectionHeading id="session-key-lifecycle">Dedicated wallet lifecycle</SectionHeading>
@@ -861,6 +864,24 @@ export function DocsContent({ pageId }: { pageId: DocPageId }) {
               limits and priority execution routing during peak Ink block demand.
             </li>
           </ul>
+
+          <SectionHeading id="agent-wallet-airdrops">Active MCP user airdrops</SectionHeading>
+          <p className="mb-4 font-sans text-[14.5px] leading-[1.7] text-[#C8CFE8]">
+            We may distribute occasional <span className="font-mono text-white">$SMUDGE</span>{" "}
+            airdrops of any amount directly to active Smudge MCP users&apos; connected{" "}
+            <span className="font-mono text-white">agent wallet</span> addresses on{" "}
+            <span className="font-mono text-white">Ink Chain (57073)</span>. Distributions are
+            unannounced, discretionary, and sent directly on-chain without any claim form or
+            external signature required.
+          </p>
+          <Callout type="info" title="Direct to your agent wallet (no claim links)">
+            If you receive an ecosystem airdrop, tokens arrive directly at the dedicated{" "}
+            <span className="font-mono text-white">agentWalletAddress</span> you used with Smudge
+            MCP. You can inspect or sweep them anytime using{" "}
+            <span className="font-mono text-white">ink_get_balances</span> and{" "}
+            <span className="font-mono text-white">evm_transfer</span>. Never sign external airdrop
+            claim pages.
+          </Callout>
 
           <SectionHeading id="contract-address">Official Contract Address (TBD)</SectionHeading>
           <div className="my-4 rounded-xl border border-white/[0.1] bg-[#07080D] p-4">
