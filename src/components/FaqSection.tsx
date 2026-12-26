@@ -21,7 +21,7 @@ const FAQS: ReadonlyArray<FaqItem> = [
   {
     question: "How does Scoped Autonomy protect my dedicated agent wallet?",
     answer:
-      "Even on your dedicated agent wallet, Smudge enforces hard daily USD spending caps, per-transaction caps, approved protocol allowlists (Nado, xStocks), slippage bounds, and expiry windows in Supabase before any transaction is signed.",
+      "Your personal connector URL isolates your dedicated agent wallet from other users, and every trade enforces hard daily USD caps, per-transaction caps, approved Ink Chain allowlists (Nado, KyberSwap Ink v2), slippage bounds, and expiry windows in Supabase before signing.",
   },
   {
     question: "What happens if the AI hallucinates or gets a prompt wrong?",
@@ -31,17 +31,17 @@ const FAQS: ReadonlyArray<FaqItem> = [
   {
     question: "Which AI clients are supported?",
     answer:
-      "Smudge works with any MCP-compatible client using Streamable HTTP, including Claude, ChatGPT, and developer environments like Cursor, via a single copy-paste connector URL.",
+      "Smudge works with any MCP-compatible client using Streamable HTTP, including Claude, ChatGPT, and developer environments like Cursor, via your personal copy-paste connector URL.",
   },
   {
     question: "What protocols and tokens can I trade on Ink Chain?",
     answer:
-      "Smudge focuses on liquid, established venues on Ink Chain (57073), including Nado and xStocks, along with standard ERC-20 swaps and balance/position tracking across your wallet.",
+      "Smudge supports Nado spot, perp, and xStocks markets, automated ranging grid bots, KyberSwap Ink v2 swaps across Ink Chain (57073), and explicit Nado withdrawals or EVM transfers.",
   },
   {
     question: "Is Smudge free to use, and what is $SMUDGE for?",
     answer:
-      "Connecting the MCP and running standard read/execute workflows is free. You only pay normal Ink Chain network gas and protocol swap fees. $SMUDGE is the ecosystem token on Ink Chain, intended for future holder perks like higher API rate limits and priority routing.",
+      "Connecting the MCP and running core read, swap, order, grid, and transfer workflows is free. You pay only normal Ink Chain gas and protocol fees. Holding at least 100k $SMUDGE unlocks curated trading strategies and non-custodial copy trading on Ink Chain, and active MCP users may receive occasional $SMUDGE airdrops directly to their agent wallet. Official CA is TBD; beware of fake tokens.",
   },
 ];
 

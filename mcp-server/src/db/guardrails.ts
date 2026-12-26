@@ -1,4 +1,5 @@
-import { randomUUID } from "node:crypto";
+import { AsyncLocalStorage } from "node:async_hooks";
+import { createHash, randomUUID } from "node:crypto";
 import { generatePrivateKey, privateKeyToAccount } from "viem/accounts";
 import { APPROVED_INK_CONTRACTS } from "../config/ink.js";
 import { encryptPrivateKey, generateOneTimeToken, hashApprovalToken } from "../security/crypto.js";
@@ -11,6 +12,37 @@ import type {
   ScopedSessionRecord,
 } from "../types/domain.js";
 import { getSupabaseClient } from "./supabase.js";
+
+const mcpScopeStorage = new AsyncLocalStorage<string | null>();
+
+export function deriveMcpScopeId(rawToken: string | null | undefined): string | null {
+  const trimmed = rawToken?.trim();
+  if (!trimmed) return null;
+  const hash = createHash("sha256").update(trimmed).digest("hex").slice(0, 32);
+  return `scope:${hash}`;
+}
+
+export function extractMcpScopeFromNodeReq(req: {
+  headers: Record<string, string | string[] | undefined>;
+  query?: Record<string, unknown>;
+}): string | null {
+  const rawHeader = req.headers["x-smudge-key"];
+  const headerStr = Array.isArray(rawHeader) ? rawHeader[0] : rawHeader;
+  if (headerStr?.trim()) return deriveMcpScopeId(headerStr);
+  const q = req.query ?? {};
+  const qKey = q.k ?? q.key ?? q.session ?? q.u;
+  const qStr = typeof qKey === "string" ? qKey : Array.isArray(qKey) ? String(qKey[0] ?? "") : "";
+  if (qStr.trim()) return deriveMcpScopeId(qStr);
+  return null;
+}
+
+export function runWithMcpScope<T>(scopeId: string | null, fn: () => Promise<T>): Promise<T> {
+  return mcpScopeStorage.run(scopeId, fn);
+}
+
+export function getCurrentMcpScope(): string | null {
+  return mcpScopeStorage.getStore() ?? null;
+}
 
 export interface GuardrailStore {
   getSessionForMainWallet(mainWallet: string): Promise<ScopedSessionRecord | null>;
@@ -106,7 +138,12 @@ export class InMemoryGuardrailStore implements GuardrailStore {
 
   async getSessionForMainWallet(mainWallet: string): Promise<ScopedSessionRecord | null> {
     const target = mainWallet.toLowerCase();
+    const scopeId = getCurrentMcpScope();
     for (const session of this.sessions.values()) {
+      const ownerMatches = scopeId
+        ? session.main_wallet_address === scopeId
+        : !session.main_wallet_address.startsWith("scope:");
+      if (!ownerMatches) continue;
       if (
         session.main_wallet_address.toLowerCase() === target ||
         session.agent_wallet_address.toLowerCase() === target
@@ -118,10 +155,34 @@ export class InMemoryGuardrailStore implements GuardrailStore {
   }
 
   async getActiveDefaultSession(): Promise<ScopedSessionRecord | null> {
-    for (const session of this.sessions.values()) {
-      if (session.status === "active") return { ...session };
+    const scopeId = getCurrentMcpScope();
+    if (scopeId) {
+      let best: ScopedSessionRecord | null = null;
+      for (const session of this.sessions.values()) {
+        if (session.status === "active" && session.main_wallet_address === scopeId) {
+          if (!best || session.updated_at > best.updated_at) best = session;
+        }
+      }
+      return best ? { ...best } : null;
     }
-    const first = this.sessions.values().next().value;
+
+    const unscopedActive: ScopedSessionRecord[] = [];
+    for (const session of this.sessions.values()) {
+      if (session.status === "active" && !session.main_wallet_address.startsWith("scope:")) {
+        unscopedActive.push(session);
+      }
+    }
+    if (unscopedActive.length === 1 && unscopedActive[0]) {
+      return { ...unscopedActive[0] };
+    }
+    if (unscopedActive.length > 1) {
+      throw new Error(
+        "Multiple active unscoped wallets exist on the shared endpoint. Pass walletAddress explicitly or use your private ?k= connector URL."
+      );
+    }
+    const first = Array.from(this.sessions.values()).find(
+      (s) => !s.main_wallet_address.startsWith("scope:")
+    );
     return first ? { ...first } : null;
   }
 
@@ -245,11 +306,19 @@ export class InMemoryGuardrailStore implements GuardrailStore {
     const nowIso = new Date(now).toISOString();
     const resetIso = new Date(now + 86_400_000).toISOString();
     const expiryIso = new Date(now + params.expiryDays * 86_400_000).toISOString();
+    const scopeId = getCurrentMcpScope();
+    const ownerScope = scopeId ?? account.address;
 
-    for (const s of this.sessions.values()) {
-      if (s.status === "active" && s.agent_wallet_address.toLowerCase() !== account.address.toLowerCase()) {
-        s.status = "paused";
-        s.updated_at = nowIso;
+    if (scopeId) {
+      for (const s of this.sessions.values()) {
+        if (
+          s.status === "active" &&
+          s.main_wallet_address === scopeId &&
+          s.agent_wallet_address.toLowerCase() !== account.address.toLowerCase()
+        ) {
+          s.status = "paused";
+          s.updated_at = nowIso;
+        }
       }
     }
 
@@ -258,10 +327,13 @@ export class InMemoryGuardrailStore implements GuardrailStore {
     if (params.allowedProtocols.includes("nado")) allowedContracts.push(APPROVED_INK_CONTRACTS.NADO_ENDPOINT);
     if (params.allowedProtocols.includes("xstocks")) allowedContracts.push(APPROVED_INK_CONTRACTS.XSTOCKS_ROUTER);
 
-    const id = randomUUID();
+    const existing = Array.from(this.sessions.values()).find(
+      (s) => s.agent_wallet_address.toLowerCase() === account.address.toLowerCase()
+    );
+    const id = existing?.id ?? randomUUID();
     const record: ScopedSessionRecord = {
       id,
-      main_wallet_address: account.address,
+      main_wallet_address: ownerScope,
       agent_wallet_address: account.address,
       encrypted_agent_private_key: encryptPrivateKey(params.agentPrivateKey),
       status: "active",
@@ -273,7 +345,7 @@ export class InMemoryGuardrailStore implements GuardrailStore {
       allowed_contracts: allowedContracts,
       allowed_protocols: params.allowedProtocols,
       expires_at: expiryIso,
-      created_at: nowIso,
+      created_at: existing?.created_at ?? nowIso,
       updated_at: nowIso,
     };
     this.sessions.set(id, record);
@@ -367,10 +439,19 @@ export class SupabaseGuardrailStore implements GuardrailStore {
   async getSessionForMainWallet(mainWallet: string): Promise<ScopedSessionRecord | null> {
     const sb = getSupabaseClient();
     if (!sb) return null;
-    const { data, error } = await sb
+    const scopeId = getCurrentMcpScope();
+    let query = sb
       .from("scoped_sessions")
       .select("*")
-      .ilike("agent_wallet_address", mainWallet)
+      .ilike("agent_wallet_address", mainWallet);
+
+    if (scopeId) {
+      query = query.eq("main_wallet_address", scopeId);
+    } else {
+      query = query.not("main_wallet_address", "like", "scope:%");
+    }
+
+    const { data, error } = await query
       .order("created_at", { ascending: false })
       .limit(1)
       .maybeSingle();
@@ -381,15 +462,36 @@ export class SupabaseGuardrailStore implements GuardrailStore {
   async getActiveDefaultSession(): Promise<ScopedSessionRecord | null> {
     const sb = getSupabaseClient();
     if (!sb) return null;
+    const scopeId = getCurrentMcpScope();
+
+    if (scopeId) {
+      const { data, error } = await sb
+        .from("scoped_sessions")
+        .select("*")
+        .eq("status", "active")
+        .eq("main_wallet_address", scopeId)
+        .order("updated_at", { ascending: false })
+        .limit(1)
+        .maybeSingle();
+      if (error) throw new Error(`Supabase active session query failed: ${error.message}`);
+      return (data as ScopedSessionRecord | null) ?? null;
+    }
+
     const { data, error } = await sb
       .from("scoped_sessions")
       .select("*")
       .eq("status", "active")
+      .not("main_wallet_address", "like", "scope:%")
       .order("updated_at", { ascending: false })
-      .limit(1)
-      .maybeSingle();
+      .limit(2);
     if (error) throw new Error(`Supabase active session query failed: ${error.message}`);
-    return (data as ScopedSessionRecord | null) ?? null;
+    if (!data || data.length === 0) return null;
+    if (data.length > 1) {
+      throw new Error(
+        "Multiple active unscoped wallets exist on the shared endpoint. Pass walletAddress explicitly or use your private ?k= connector URL."
+      );
+    }
+    return data[0] as ScopedSessionRecord;
   }
 
   async reserveSpend(params: {
@@ -445,17 +547,23 @@ export class SupabaseGuardrailStore implements GuardrailStore {
     if (params.allowedProtocols.includes("nado")) allowedContracts.push(APPROVED_INK_CONTRACTS.NADO_ENDPOINT);
     if (params.allowedProtocols.includes("xstocks")) allowedContracts.push(APPROVED_INK_CONTRACTS.XSTOCKS_ROUTER);
 
-    await sb
-      .from("scoped_sessions")
-      .update({ status: "paused", updated_at: nowIso })
-      .eq("status", "active")
-      .neq("agent_wallet_address", account.address);
+    const scopeId = getCurrentMcpScope();
+    const ownerScope = scopeId ?? account.address;
+
+    if (scopeId) {
+      await sb
+        .from("scoped_sessions")
+        .update({ status: "paused", updated_at: nowIso })
+        .eq("status", "active")
+        .eq("main_wallet_address", scopeId)
+        .neq("agent_wallet_address", account.address);
+    }
 
     const { data, error } = await sb
       .from("scoped_sessions")
       .upsert(
         {
-          main_wallet_address: account.address,
+          main_wallet_address: ownerScope,
           agent_wallet_address: account.address,
           encrypted_agent_private_key: encryptPrivateKey(params.agentPrivateKey),
           status: "active",

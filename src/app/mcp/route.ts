@@ -1,11 +1,13 @@
 import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js";
 import { getPublicBaseUrl } from "@/lib/mcp/config";
 import { createSmudgeMcpServer } from "@/lib/mcp/server";
+import { extractMcpScopeFromRequest, runWithMcpScope } from "@/lib/mcp/supabase";
 
 const CORS_HEADERS: Record<string, string> = {
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Methods": "GET, POST, DELETE, OPTIONS",
-  "Access-Control-Allow-Headers": "Content-Type, Accept, mcp-session-id, mcp-protocol-version",
+  "Access-Control-Allow-Headers":
+    "Content-Type, Accept, mcp-session-id, mcp-protocol-version, x-smudge-key",
 };
 
 function withCors(res: Response): Response {
@@ -22,6 +24,7 @@ function withCors(res: Response): Response {
 
 async function handleMcpRequest(req: Request): Promise<Response> {
   const baseUrl = getPublicBaseUrl(req);
+  const scopeId = extractMcpScopeFromRequest(req);
   const transport = new WebStandardStreamableHTTPServerTransport({
     sessionIdGenerator: undefined,
     enableJsonResponse: true,
@@ -31,7 +34,7 @@ async function handleMcpRequest(req: Request): Promise<Response> {
   await server.connect(transport);
 
   try {
-    const response = await transport.handleRequest(req);
+    const response = await runWithMcpScope(scopeId, () => transport.handleRequest(req));
     return withCors(response);
   } finally {
     await transport.close().catch(() => {});

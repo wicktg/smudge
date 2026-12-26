@@ -201,7 +201,7 @@ export function SectionHeading({
   );
 }
 
-const MCP_URL = "https://smudgemcp.xyz/mcp";
+const MCP_URL = "https://smudgemcp.xyz/mcp?k=<YOUR_PRIVATE_KEY>";
 
 const CLAUDE_JSON = `{
   "mcpServers": {
@@ -285,9 +285,11 @@ export function ClientSetupTabs() {
                 name it <span className="font-mono text-[13px] text-white">Smudge</span>.
               </li>
               <li>
-                Enter the Streamable HTTP URL{" "}
-                <span className="font-mono text-[13px] text-[#9EB7FF]">{MCP_URL}</span>, keep
-                authentication set to OAuth / Session Link, and click Save.
+                Enter your private Streamable HTTP URL{" "}
+                <span className="font-mono text-[13px] text-[#9EB7FF]">{MCP_URL}</span> (from{" "}
+                <span className="font-mono text-[13px] text-white">Connect MCP</span> on smudgemcp.xyz),
+                set authentication to <span className="font-mono text-[13px] text-white">None</span>,
+                and click Save.
               </li>
               <li>Enable the Smudge connector inside a new chat thread and run a prompt.</li>
             </ol>

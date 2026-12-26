@@ -10,21 +10,26 @@ export function registerAgentGetStatus(server: McpServer) {
     "agent_get_status",
     "Inspect the active scoped agent key's remaining daily USD spend cap, per-transaction limit, allowlisted contracts, and expiry timestamp.",
     {
+      walletAddress: z
+        .string()
+        .optional()
+        .describe("Optional connected agent wallet address lookup"),
       mainWallet: z
         .string()
         .optional()
-        .describe("Optional primary wallet address lookup"),
+        .describe("Optional wallet address lookup (alias)"),
     },
-    async ({ mainWallet }) => {
-      if (mainWallet && !isAddress(mainWallet)) {
+    async ({ walletAddress, mainWallet }) => {
+      const lookupAddress = walletAddress ?? mainWallet;
+      if (lookupAddress && !isAddress(lookupAddress)) {
         return formatMcpJsonError(
-          makeGuardrailError("INVALID_ADDRESS", `Invalid mainWallet address: ${mainWallet}`)
+          makeGuardrailError("INVALID_ADDRESS", `Invalid wallet address: ${lookupAddress}`)
         );
       }
 
       const store = getGuardrailStore();
-      const session = mainWallet
-        ? await store.getSessionForMainWallet(mainWallet)
+      const session = lookupAddress
+        ? await store.getSessionForMainWallet(lookupAddress)
         : await store.getActiveDefaultSession();
 
       if (!session) {

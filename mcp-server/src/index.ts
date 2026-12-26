@@ -8,7 +8,7 @@ import express, { type Request, type Response } from "express";
 import { isHex, verifyMessage, type Address, type Hex } from "viem";
 import { getEnv, isSupabaseConfigured } from "./config/env.js";
 import { INK_CHAIN_ID } from "./config/ink.js";
-import { getGuardrailStore } from "./db/guardrails.js";
+import { extractMcpScopeFromNodeReq, getGuardrailStore, runWithMcpScope } from "./db/guardrails.js";
 import { sanitizeErrorMessage } from "./security/errors.js";
 import { createSmudgeMcpServer } from "./tools/registerTools.js";
 
@@ -112,7 +112,11 @@ export function buildApp() {
         return;
       }
 
-      await transport.handleRequest(req, res, req.body);
+      const scopeId = extractMcpScopeFromNodeReq({
+        headers: req.headers,
+        query: req.query as Record<string, unknown>,
+      });
+      await runWithMcpScope(scopeId, () => transport!.handleRequest(req, res, req.body));
     } catch (err) {
       console.error("MCP request error:", sanitizeErrorMessage(err));
       if (!res.headersSent) {

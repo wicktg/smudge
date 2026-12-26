@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useSyncExternalStore } from "react";
 import { CLAUDE_ICON_PATH, OPENAI_ICON_PATH } from "./splat-path";
 
 interface ConnectModalProps {
@@ -8,22 +8,75 @@ interface ConnectModalProps {
   onClose: () => void;
 }
 
-const MCP_ENDPOINT = "https://smudgemcp.xyz/mcp";
+const BASE_MCP_ENDPOINT = "https://smudgemcp.xyz/mcp";
+const STORAGE_KEY = "smudge_connector_key";
+const KEY_EVENT = "smudge-connector-key-change";
+let cachedClientKey = "";
+
+function generateConnectorKey(): string {
+  const bytes = new Uint8Array(12);
+  crypto.getRandomValues(bytes);
+  return Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+function getClientKeySnapshot(): string {
+  if (typeof window === "undefined") return "";
+  if (cachedClientKey) return cachedClientKey;
+  try {
+    let existing = window.localStorage.getItem(STORAGE_KEY)?.trim() ?? "";
+    if (!existing) {
+      existing = generateConnectorKey();
+      window.localStorage.setItem(STORAGE_KEY, existing);
+    }
+    cachedClientKey = existing;
+    return existing;
+  } catch {
+    if (!cachedClientKey) cachedClientKey = generateConnectorKey();
+    return cachedClientKey;
+  }
+}
+
+function subscribeKeyChange(cb: () => void): () => void {
+  if (typeof window === "undefined") return () => {};
+  window.addEventListener(KEY_EVENT, cb);
+  return () => window.removeEventListener(KEY_EVENT, cb);
+}
 
 export function ConnectModal({ open, onClose }: ConnectModalProps) {
   const [tab, setTab] = useState<"claude" | "openai">("claude");
   const [copied, setCopied] = useState(false);
+  const clientKey = useSyncExternalStore(
+    subscribeKeyChange,
+    getClientKeySnapshot,
+    () => ""
+  );
 
   if (!open) return null;
 
+  const endpointUrl = clientKey
+    ? `${BASE_MCP_ENDPOINT}?k=${clientKey}`
+    : BASE_MCP_ENDPOINT;
+
   const handleCopy = async () => {
     try {
-      await navigator.clipboard.writeText(MCP_ENDPOINT);
+      await navigator.clipboard.writeText(endpointUrl);
       setCopied(true);
       setTimeout(() => setCopied(false), 1600);
     } catch {
       // Fallback ignored in restricted clipboard contexts
     }
+  };
+
+  const handleRotateKey = () => {
+    const next = generateConnectorKey();
+    cachedClientKey = next;
+    try {
+      window.localStorage.setItem(STORAGE_KEY, next);
+    } catch {
+      // ignore storage quota errors
+    }
+    window.dispatchEvent(new Event(KEY_EVENT));
+    setCopied(false);
   };
 
   return (
@@ -99,20 +152,32 @@ export function ConnectModal({ open, onClose }: ConnectModalProps) {
         <div className="mt-5">
           <div className="mb-2 flex items-center justify-between">
             <span className="font-mono text-[11px] uppercase tracking-[0.06em] text-[#6E7692]">
-              MCP Endpoint
+              Private MCP Endpoint
             </span>
-            <button
-              type="button"
-              onClick={handleCopy}
-              className="cursor-pointer font-mono text-[11.5px] text-white/80 transition-colors hover:text-white"
-            >
-              {copied ? "Copied" : "Copy"}
-            </button>
+            <div className="flex items-center gap-3">
+              <button
+                type="button"
+                onClick={handleRotateKey}
+                className="cursor-pointer font-mono text-[11.5px] text-[#7E86A3] transition-colors hover:text-white"
+              >
+                New URL
+              </button>
+              <button
+                type="button"
+                onClick={handleCopy}
+                className="cursor-pointer font-mono text-[11.5px] text-white/80 transition-colors hover:text-white"
+              >
+                {copied ? "Copied" : "Copy"}
+              </button>
+            </div>
           </div>
 
-          <div className="rounded-xl border border-white/[0.1] px-3.5 py-2.5 font-mono text-[13px] text-white">
-            {MCP_ENDPOINT}
+          <div className="break-all rounded-xl border border-white/[0.1] px-3.5 py-2.5 font-mono text-[12.5px] text-white">
+            {endpointUrl}
           </div>
+          <p className="mt-2 font-sans text-[11.5px] leading-[1.45] text-[#6E7692]">
+            Unique private URL isolates your connected burner wallet from other users. Keep authentication set to None.
+          </p>
         </div>
 
         {/* Native app steps */}

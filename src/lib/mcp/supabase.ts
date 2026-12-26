@@ -1,8 +1,44 @@
+import { AsyncLocalStorage } from "node:async_hooks";
+import { createHash } from "node:crypto";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import type { Hex } from "viem";
 import { privateKeyToAccount } from "viem/accounts";
 import { APPROVED_INK_CONTRACTS } from "./config";
 import { encryptPrivateKey } from "./crypto";
+
+const mcpScopeStorage = new AsyncLocalStorage<string | null>();
+
+export function deriveMcpScopeId(rawToken: string | null | undefined): string | null {
+  const trimmed = rawToken?.trim();
+  if (!trimmed) return null;
+  const hash = createHash("sha256").update(trimmed).digest("hex").slice(0, 32);
+  return `scope:${hash}`;
+}
+
+export function extractMcpScopeFromRequest(req: Request): string | null {
+  const headerKey = req.headers.get("x-smudge-key");
+  if (headerKey?.trim()) return deriveMcpScopeId(headerKey);
+  try {
+    const url = new URL(req.url);
+    const paramKey =
+      url.searchParams.get("k") ||
+      url.searchParams.get("key") ||
+      url.searchParams.get("session") ||
+      url.searchParams.get("u");
+    if (paramKey?.trim()) return deriveMcpScopeId(paramKey);
+  } catch {
+    // ignore URL parse error
+  }
+  return null;
+}
+
+export function runWithMcpScope<T>(scopeId: string | null, fn: () => Promise<T>): Promise<T> {
+  return mcpScopeStorage.run(scopeId, fn);
+}
+
+export function getCurrentMcpScope(): string | null {
+  return mcpScopeStorage.getStore() ?? null;
+}
 
 export type SessionStatus = "active" | "paused" | "revoked" | "expired";
 export type UpdateAction = "update" | "pause" | "resume" | "revoke";
@@ -59,10 +95,19 @@ export async function getSessionForWallet(
 ): Promise<ScopedSessionRecord | null> {
   const sb = getSupabaseClient();
   if (!sb) return null;
-  const { data, error } = await sb
+  const scopeId = getCurrentMcpScope();
+  let query = sb
     .from("scoped_sessions")
     .select("*")
-    .ilike("agent_wallet_address", walletAddress)
+    .ilike("agent_wallet_address", walletAddress);
+
+  if (scopeId) {
+    query = query.eq("main_wallet_address", scopeId);
+  } else {
+    query = query.not("main_wallet_address", "like", "scope:%");
+  }
+
+  const { data, error } = await query
     .order("created_at", { ascending: false })
     .limit(1)
     .maybeSingle();
@@ -73,15 +118,36 @@ export async function getSessionForWallet(
 export async function getActiveDefaultSession(): Promise<ScopedSessionRecord | null> {
   const sb = getSupabaseClient();
   if (!sb) return null;
+  const scopeId = getCurrentMcpScope();
+
+  if (scopeId) {
+    const { data, error } = await sb
+      .from("scoped_sessions")
+      .select("*")
+      .eq("status", "active")
+      .eq("main_wallet_address", scopeId)
+      .order("updated_at", { ascending: false })
+      .limit(1)
+      .maybeSingle();
+    if (error) throw new Error(`Supabase active session query failed: ${error.message}`);
+    return (data as ScopedSessionRecord | null) ?? null;
+  }
+
   const { data, error } = await sb
     .from("scoped_sessions")
     .select("*")
     .eq("status", "active")
+    .not("main_wallet_address", "like", "scope:%")
     .order("updated_at", { ascending: false })
-    .limit(1)
-    .maybeSingle();
+    .limit(2);
   if (error) throw new Error(`Supabase active session query failed: ${error.message}`);
-  return (data as ScopedSessionRecord | null) ?? null;
+  if (!data || data.length === 0) return null;
+  if (data.length > 1) {
+    throw new Error(
+      "Multiple active unscoped wallets exist on the shared endpoint. Pass walletAddress explicitly or connect using your private ?k= connector URL from https://smudgemcp.xyz."
+    );
+  }
+  return data[0] as ScopedSessionRecord;
 }
 
 function buildAllowedContracts(protocols: AllowedProtocol[]): string[] {
@@ -119,12 +185,18 @@ export async function connectDedicatedWalletSession(params: {
   const resetAt = new Date(now + 24 * 60 * 60 * 1000).toISOString();
   const expiresAt = new Date(now + params.expiryDays * 24 * 60 * 60 * 1000).toISOString();
 
-  // Pause other active rows so the newly connected dedicated wallet becomes active default
-  await sb
-    .from("scoped_sessions")
-    .update({ status: "paused", updated_at: nowIso })
-    .eq("status", "active")
-    .neq("agent_wallet_address", account.address);
+  const scopeId = getCurrentMcpScope();
+  const ownerScope = scopeId ?? account.address;
+
+  // Only pause previous active sessions belonging to THIS scoped connector URL (never other users)
+  if (scopeId) {
+    await sb
+      .from("scoped_sessions")
+      .update({ status: "paused", updated_at: nowIso })
+      .eq("status", "active")
+      .eq("main_wallet_address", scopeId)
+      .neq("agent_wallet_address", account.address);
+  }
 
   const { data: existing } = await sb
     .from("scoped_sessions")
@@ -136,7 +208,7 @@ export async function connectDedicatedWalletSession(params: {
     const { data, error } = await sb
       .from("scoped_sessions")
       .update({
-        main_wallet_address: account.address,
+        main_wallet_address: ownerScope,
         agent_wallet_address: account.address,
         encrypted_agent_private_key: encrypted,
         status: "active",
@@ -161,7 +233,7 @@ export async function connectDedicatedWalletSession(params: {
   const { data, error } = await sb
     .from("scoped_sessions")
     .insert({
-      main_wallet_address: account.address,
+      main_wallet_address: ownerScope,
       agent_wallet_address: account.address,
       encrypted_agent_private_key: encrypted,
       status: "active",

@@ -1094,4 +1094,95 @@ describe("MCP Streamable HTTP server", () => {
       globalThis.fetch = realFetch;
     }
   });
+
+  it("isolates multiple public users via ?k= scoped connector URLs", async () => {
+    setGuardrailStoreForTesting(new InMemoryGuardrailStore(false));
+    const alicePriv = generatePrivateKey();
+    const bobPriv = generatePrivateKey();
+    const aliceAddr = privateKeyToAccount(alicePriv).address;
+    const bobAddr = privateKeyToAccount(bobPriv).address;
+
+    const initAlice = await fetch(`${baseUrl}/mcp?k=alice-token-1`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Accept: "application/json, text/event-stream" },
+      body: JSON.stringify({
+        jsonrpc: "2.0",
+        id: 60,
+        method: "initialize",
+        params: { protocolVersion: "2025-03-26", capabilities: {}, clientInfo: { name: "alice", version: "1" } },
+      }),
+    });
+    const aliceSid = initAlice.headers.get("mcp-session-id")!;
+
+    const initBob = await fetch(`${baseUrl}/mcp?k=bob-token-2`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Accept: "application/json, text/event-stream" },
+      body: JSON.stringify({
+        jsonrpc: "2.0",
+        id: 61,
+        method: "initialize",
+        params: { protocolVersion: "2025-03-26", capabilities: {}, clientInfo: { name: "bob", version: "1" } },
+      }),
+    });
+    const bobSid = initBob.headers.get("mcp-session-id")!;
+
+    await fetch(`${baseUrl}/mcp?k=alice-token-1`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Accept: "application/json, text/event-stream", "mcp-session-id": aliceSid },
+      body: JSON.stringify({
+        jsonrpc: "2.0",
+        id: 62,
+        method: "tools/call",
+        params: { name: "agent_connect_wallet", arguments: { privateKey: alicePriv, dailyCapUsd: 200, perTxCapUsd: 100 } },
+      }),
+    });
+
+    await fetch(`${baseUrl}/mcp?k=bob-token-2`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Accept: "application/json, text/event-stream", "mcp-session-id": bobSid },
+      body: JSON.stringify({
+        jsonrpc: "2.0",
+        id: 63,
+        method: "tools/call",
+        params: { name: "agent_connect_wallet", arguments: { privateKey: bobPriv, dailyCapUsd: 300, perTxCapUsd: 150 } },
+      }),
+    });
+
+    // Alice still gets Alice's wallet (Bob connecting did NOT overwrite Alice)
+    const aliceStatusRes = await fetch(`${baseUrl}/mcp?k=alice-token-1`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Accept: "application/json, text/event-stream", "mcp-session-id": aliceSid },
+      body: JSON.stringify({ jsonrpc: "2.0", id: 64, method: "tools/call", params: { name: "agent_get_status", arguments: {} } }),
+    });
+    const aliceStatus = JSON.parse(
+      (parseMcpResponseBody(await aliceStatusRes.text()) as { result?: { content?: Array<{ text: string }> } })
+        .result?.content?.[0]?.text ?? "{}"
+    ) as { agentWalletAddress: string };
+    expect(aliceStatus.agentWalletAddress.toLowerCase()).toBe(aliceAddr.toLowerCase());
+
+    // Bob gets Bob's wallet and CANNOT query Alice's wallet even by passing Alice's address
+    const bobStatusRes = await fetch(`${baseUrl}/mcp?k=bob-token-2`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Accept: "application/json, text/event-stream", "mcp-session-id": bobSid },
+      body: JSON.stringify({ jsonrpc: "2.0", id: 65, method: "tools/call", params: { name: "agent_get_status", arguments: {} } }),
+    });
+    const bobStatus = JSON.parse(
+      (parseMcpResponseBody(await bobStatusRes.text()) as { result?: { content?: Array<{ text: string }> } })
+        .result?.content?.[0]?.text ?? "{}"
+    ) as { agentWalletAddress: string };
+    expect(bobStatus.agentWalletAddress.toLowerCase()).toBe(bobAddr.toLowerCase());
+
+    const bobCrossRes = await fetch(`${baseUrl}/mcp?k=bob-token-2`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Accept: "application/json, text/event-stream", "mcp-session-id": bobSid },
+      body: JSON.stringify({
+        jsonrpc: "2.0",
+        id: 66,
+        method: "tools/call",
+        params: { name: "agent_get_status", arguments: { walletAddress: aliceAddr } },
+      }),
+    });
+    const bobCrossBody = parseMcpResponseBody(await bobCrossRes.text()) as { result?: { isError?: boolean } };
+    expect(bobCrossBody.result?.isError).toBe(true);
+  });
 });

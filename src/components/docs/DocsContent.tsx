@@ -92,14 +92,16 @@ export function DocsContent({ pageId }: { pageId: DocPageId }) {
         <div>
           <SectionHeading id="endpoint">Connector endpoint</SectionHeading>
           <p className="mb-4 font-sans text-[14.5px] leading-[1.7] text-[#C8CFE8]">
-            All supported MCP clients connect to the single Streamable HTTP endpoint below:
+            Click <span className="font-mono text-[13px] text-white">Connect MCP</span> on{" "}
+            <span className="font-mono text-[13px] text-white">smudgemcp.xyz</span> to get your own
+            private isolated Streamable HTTP connector URL:
           </p>
 
           <div className="my-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-white/[0.1] bg-[#07080D] px-4 py-3">
             <code className="break-all font-mono text-[13.5px] text-[#B3C7FF]">
-              https://smudgemcp.xyz/mcp
+              https://smudgemcp.xyz/mcp?k=&lt;YOUR_PRIVATE_KEY&gt;
             </code>
-            <CopyButton text="https://smudgemcp.xyz/mcp" label="Copy URL" />
+            <CopyButton text="https://smudgemcp.xyz/mcp" label="Copy Base URL" />
           </div>
 
           <Callout type="warning" title="Never use your primary wallet">
