@@ -871,7 +871,7 @@ export function DocsContent({ pageId }: { pageId: DocPageId }) {
           <p className="mb-4 font-sans text-[14.5px] leading-[1.7] text-[#C8CFE8]">
             Every swap transaction executed to buy <span className="font-mono text-white">$SMUDGE</span>{" "}
             applies a <span className="font-mono text-white">1%</span> base swap fee alongside a{" "}
-            <span className="font-mono text-white">0.25%</span> hook fee.{" "}
+            <span className="font-mono text-white">0.5%</span> hook fee.{" "}
             <strong className="font-medium text-white">
               100% of all collected hook fees are routed directly to burn $SMUDGE
             </strong>
@@ -887,13 +887,13 @@ export function DocsContent({ pageId }: { pageId: DocPageId }) {
               ],
               [
                 <span key="hook" className="font-medium text-white">Hook Fee</span>,
-                <code key="hook-r" className="font-mono text-[#B3C7FF]">0.25%</code>,
+                <code key="hook-r" className="font-mono text-[#B3C7FF]">0.50%</code>,
                 "Protocol hook surcharge collected on every $SMUDGE swap.",
               ],
               [
                 <span key="burn" className="font-medium text-white">Hook Fee Burn Allocation</span>,
                 <code key="burn-r" className="font-mono text-[#B3C7FF]">100%</code>,
-                "100% of the 0.25% hook fee automatically buys and permanently burns $SMUDGE on-chain.",
+                "100% of the 0.5% hook fee automatically buys and permanently burns $SMUDGE on-chain.",
               ],
             ]}
           />

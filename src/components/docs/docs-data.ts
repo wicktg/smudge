@@ -112,7 +112,7 @@ export const DOC_PAGES: ReadonlyArray<DocPageMeta> = [
     title: "$SMUDGE Token",
     sidebarTitle: "$SMUDGE Token",
     subtitle:
-      "Ecosystem utility (100k $SMUDGE minimum for curated strategies & copy trading), 1% base fee + 0.25% hook fee (100% auto-burn), agent wallet airdrops, CA status (TBD), and fake-token warnings.",
+      "Ecosystem utility (100k $SMUDGE minimum for curated strategies & copy trading), 1% base fee + 0.5% hook fee (100% auto-burn), agent wallet airdrops, CA status (TBD), and fake-token warnings.",
     keywords: [
       "token",
       "smudge",
@@ -122,7 +122,7 @@ export const DOC_PAGES: ReadonlyArray<DocPageMeta> = [
       "burn",
       "auto-burn",
       "1%",
-      "0.25%",
+      "0.5%",
       "copy trading",
       "curated strategies",
       "airdrop",
