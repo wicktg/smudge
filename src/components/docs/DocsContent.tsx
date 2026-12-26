@@ -916,30 +916,46 @@ export function DocsContent({ pageId }: { pageId: DocPageId }) {
             claim pages.
           </Callout>
 
-          <SectionHeading id="contract-address">Official Contract Address (TBD)</SectionHeading>
+          <SectionHeading id="contract-address">Official Contract Address</SectionHeading>
           <div className="my-4 rounded-xl border border-white/[0.1] bg-[#07080D] p-4">
             <div className="mb-2 flex flex-wrap items-center justify-between gap-2 font-mono text-[11px] uppercase tracking-[0.06em] text-[#7D86A4]">
               <span>Ink Chain (57073) Official CA</span>
-              <span>Status: TBD</span>
+              <span className="text-emerald-300">Live</span>
             </div>
             <div className="flex flex-wrap items-center justify-between gap-3">
-              <code className="font-mono text-[13.5px] text-[#E6ECFF]">
-                TBD (To Be Announced at Official Launch)
+              <code className="break-all font-mono text-[13.5px] text-[#E6ECFF]">
+                0x27163c649E305e6178f56a8Aa1ef92cB0fE5C1c8
               </code>
+              <CopyButton text="0x27163c649E305e6178f56a8Aa1ef92cB0fE5C1c8" />
             </div>
-            <p className="mt-2 font-mono text-[12px] text-[#8E96B3]">
+            <p className="mt-2.5 font-mono text-[12px] text-[#8E96B3]">
+              Trade / view live on Hookit:{" "}
+              <a
+                href="https://www.hookit.fun/token/0x27163c649E305e6178f56a8Aa1ef92cB0fE5C1c8"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="break-all text-[#B3C7FF] underline decoration-white/20 underline-offset-4 hover:text-white"
+              >
+                https://www.hookit.fun/token/0x27163c649E305e6178f56a8Aa1ef92cB0fE5C1c8
+              </a>
+            </p>
+            <p className="mt-1.5 font-mono text-[12px] text-[#8E96B3]">
               Required balance for curated strategies &amp; copy trading: 100,000 $SMUDGE
             </p>
           </div>
 
           <SectionHeading id="fake-token-warning">Stay safe from fake tokens</SectionHeading>
           <Callout type="warning" title="Beware of fake $SMUDGE tokens and scams">
-            No official <span className="font-mono text-white">$SMUDGE</span> Contract Address (CA)
-            is live yet. Stay away from any fake tokens, spoofed tickers, unofficial pools, airdrop
+            The only official <span className="font-mono text-white">$SMUDGE</span> Contract Address
+            on <span className="font-mono text-white">Ink Chain (57073)</span> is{" "}
+            <span className="break-all font-mono text-white">
+              0x27163c649E305e6178f56a8Aa1ef92cB0fE5C1c8
+            </span>
+            . Stay away from any fake tokens, spoofed tickers, unofficial pools, airdrop claim
             links, or impersonator accounts on Ink or any other chain claiming to be{" "}
-            <span className="font-mono text-white">$SMUDGE</span>. Only trust a Contract Address
-            published directly on this page (<span className="font-mono text-white">smudgemcp.xyz/docs</span>)
-            and verified via our official X account (<span className="font-mono text-white">https://x.com/smudgemcp</span>).
+            <span className="font-mono text-white">$SMUDGE</span>. Always verify against{" "}
+            <span className="font-mono text-white">smudgemcp.xyz/docs</span> and our official X
+            account (<span className="font-mono text-white">https://x.com/smudgemcp</span>).
           </Callout>
         </div>
       );

@@ -41,7 +41,7 @@ const FAQS: ReadonlyArray<FaqItem> = [
   {
     question: "Is Smudge free to use, and what is $SMUDGE for?",
     answer:
-      "Connecting the MCP and running core read, swap, order, grid, and transfer workflows is free. You pay only normal Ink Chain gas and protocol fees. Holding at least 100k $SMUDGE unlocks curated trading strategies and non-custodial copy trading on Ink Chain, and active MCP users may receive occasional $SMUDGE airdrops directly to their agent wallet. Official CA is TBD; beware of fake tokens.",
+      "Connecting the MCP and running core read, swap, order, grid, and transfer workflows is free. You pay only normal Ink Chain gas and protocol fees. Holding at least 100k $SMUDGE unlocks curated trading strategies and non-custodial copy trading on Ink Chain, and active MCP users may receive occasional $SMUDGE airdrops directly to their agent wallet. Official CA on Ink Chain (57073): 0x27163c649E305e6178f56a8Aa1ef92cB0fE5C1c8 — beware of fake tokens.",
   },
 ];
 

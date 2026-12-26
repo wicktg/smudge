@@ -1,7 +1,23 @@
+"use client";
+
 import Link from "next/link";
+import { useState } from "react";
+import { SMUDGE_TOKEN_CA } from "@/lib/siteConfig";
 import { SMUDGE_SPLAT_PATH } from "./splat-path";
 
 export function FooterSection() {
+  const [copied, setCopied] = useState(false);
+
+  const handleCopyCa = async () => {
+    try {
+      await navigator.clipboard.writeText(SMUDGE_TOKEN_CA);
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 1600);
+    } catch {
+      // Ignore clipboard failures in restricted contexts
+    }
+  };
+
   return (
     <footer
       aria-label="Site footer"
@@ -58,6 +74,20 @@ export function FooterSection() {
             </svg>
           </Link>
         </div>
+
+        {/* Below X and Docs: Token CA pill */}
+        <button
+          type="button"
+          onClick={handleCopyCa}
+          aria-label="Copy $SMUDGE Token Contract Address"
+          className="mt-4 inline-flex max-w-full cursor-pointer items-center gap-2 rounded-full border border-black/15 bg-black/[0.05] px-3.5 py-1.5 font-mono text-[11.5px] tracking-[-0.01em] text-black/85 transition-colors hover:border-black/30 hover:bg-black/[0.09] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-black sm:mt-5 sm:px-4 sm:text-[12px]"
+        >
+          <span className="shrink-0 text-black/60">$SMUDGE CA:</span>
+          <span className="truncate font-medium text-black">{SMUDGE_TOKEN_CA}</span>
+          <span className="shrink-0 text-[10.5px] uppercase tracking-[0.04em] text-black/60">
+            {copied ? "Copied" : "Copy"}
+          </span>
+        </button>
 
         {/* Below that: copyright line */}
         <p className="mt-5 font-mono text-[12px] tracking-[-0.01em] text-black/75 sm:mt-6 sm:text-[12.5px]">

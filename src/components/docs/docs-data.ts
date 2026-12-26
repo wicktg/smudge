@@ -112,7 +112,7 @@ export const DOC_PAGES: ReadonlyArray<DocPageMeta> = [
     title: "$SMUDGE Token",
     sidebarTitle: "$SMUDGE Token",
     subtitle:
-      "Ecosystem utility (100k $SMUDGE minimum for curated strategies & copy trading), 1% base fee + 0.5% hook fee (100% auto-burn), agent wallet airdrops, CA status (TBD), and fake-token warnings.",
+      "Ecosystem utility (100k $SMUDGE minimum for curated strategies & copy trading), 1% base fee + 0.5% hook fee (100% auto-burn), agent wallet airdrops, live CA, and fake-token warnings.",
     keywords: [
       "token",
       "smudge",
@@ -129,14 +129,15 @@ export const DOC_PAGES: ReadonlyArray<DocPageMeta> = [
       "agent wallet",
       "contract address",
       "ca",
-      "tbd",
+      "0x27163c649E305e6178f56a8Aa1ef92cB0fE5C1c8",
+      "hookit",
       "fake tokens",
     ],
     headings: [
       { id: "utility-model", label: "Utility & access tiers", level: 2 },
       { id: "swap-fee-burn", label: "Swap fees & 100% auto-burn", level: 2 },
       { id: "agent-wallet-airdrops", label: "Active MCP user airdrops", level: 2 },
-      { id: "contract-address", label: "Official Contract Address (TBD)", level: 2 },
+      { id: "contract-address", label: "Official Contract Address", level: 2 },
       { id: "fake-token-warning", label: "Stay safe from fake tokens", level: 2 },
     ],
   },
