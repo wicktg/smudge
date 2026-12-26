@@ -150,6 +150,41 @@ export async function getActiveDefaultSession(): Promise<ScopedSessionRecord | n
   return data[0] as ScopedSessionRecord;
 }
 
+export async function getLatestManageableSession(): Promise<ScopedSessionRecord | null> {
+  const sb = getSupabaseClient();
+  if (!sb) return null;
+  const scopeId = getCurrentMcpScope();
+
+  if (scopeId) {
+    const { data, error } = await sb
+      .from("scoped_sessions")
+      .select("*")
+      .in("status", ["active", "paused"])
+      .eq("main_wallet_address", scopeId)
+      .order("updated_at", { ascending: false })
+      .limit(1)
+      .maybeSingle();
+    if (error) throw new Error(`Supabase session query failed: ${error.message}`);
+    return (data as ScopedSessionRecord | null) ?? null;
+  }
+
+  const { data, error } = await sb
+    .from("scoped_sessions")
+    .select("*")
+    .in("status", ["active", "paused"])
+    .not("main_wallet_address", "like", "scope:%")
+    .order("updated_at", { ascending: false })
+    .limit(2);
+  if (error) throw new Error(`Supabase session query failed: ${error.message}`);
+  if (!data || data.length === 0) return null;
+  if (data.length > 1) {
+    throw new Error(
+      "Multiple unscoped wallets exist on the shared endpoint. Pass walletAddress explicitly or connect using your private ?k= connector URL from https://smudgemcp.xyz."
+    );
+  }
+  return data[0] as ScopedSessionRecord;
+}
+
 function buildAllowedContracts(protocols: AllowedProtocol[]): string[] {
   const allowed: string[] = [];
   if (protocols.includes("dex")) allowed.push(APPROVED_INK_CONTRACTS.DEX_ROUTER);

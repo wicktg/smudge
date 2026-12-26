@@ -40,7 +40,7 @@ export function registerAgentUpdateLimits(server: McpServer) {
       const store = getGuardrailStore();
       const session = walletAddress
         ? await store.getSessionForMainWallet(walletAddress)
-        : await store.getActiveDefaultSession();
+        : await store.getLatestManageableSession();
 
       if (!session) {
         return formatMcpJsonError(

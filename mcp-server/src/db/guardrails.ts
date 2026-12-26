@@ -47,6 +47,7 @@ export function getCurrentMcpScope(): string | null {
 export interface GuardrailStore {
   getSessionForMainWallet(mainWallet: string): Promise<ScopedSessionRecord | null>;
   getActiveDefaultSession(): Promise<ScopedSessionRecord | null>;
+  getLatestManageableSession(): Promise<ScopedSessionRecord | null>;
   reserveSpend(params: {
     sessionId: string;
     targetContract: string;
@@ -184,6 +185,39 @@ export class InMemoryGuardrailStore implements GuardrailStore {
       (s) => !s.main_wallet_address.startsWith("scope:")
     );
     return first ? { ...first } : null;
+  }
+
+  async getLatestManageableSession(): Promise<ScopedSessionRecord | null> {
+    const scopeId = getCurrentMcpScope();
+    if (scopeId) {
+      let best: ScopedSessionRecord | null = null;
+      for (const session of this.sessions.values()) {
+        if (
+          (session.status === "active" || session.status === "paused") &&
+          session.main_wallet_address === scopeId
+        ) {
+          if (!best || session.updated_at > best.updated_at) best = session;
+        }
+      }
+      return best ? { ...best } : null;
+    }
+
+    const unscoped: ScopedSessionRecord[] = [];
+    for (const session of this.sessions.values()) {
+      if (
+        (session.status === "active" || session.status === "paused") &&
+        !session.main_wallet_address.startsWith("scope:")
+      ) {
+        unscoped.push(session);
+      }
+    }
+    if (unscoped.length === 1 && unscoped[0]) return { ...unscoped[0] };
+    if (unscoped.length > 1) {
+      throw new Error(
+        "Multiple unscoped wallets exist on the shared endpoint. Pass walletAddress explicitly or use your private ?k= connector URL."
+      );
+    }
+    return this.getActiveDefaultSession();
   }
 
   async reserveSpend(params: {
@@ -489,6 +523,41 @@ export class SupabaseGuardrailStore implements GuardrailStore {
     if (data.length > 1) {
       throw new Error(
         "Multiple active unscoped wallets exist on the shared endpoint. Pass walletAddress explicitly or use your private ?k= connector URL."
+      );
+    }
+    return data[0] as ScopedSessionRecord;
+  }
+
+  async getLatestManageableSession(): Promise<ScopedSessionRecord | null> {
+    const sb = getSupabaseClient();
+    if (!sb) return null;
+    const scopeId = getCurrentMcpScope();
+
+    if (scopeId) {
+      const { data, error } = await sb
+        .from("scoped_sessions")
+        .select("*")
+        .in("status", ["active", "paused"])
+        .eq("main_wallet_address", scopeId)
+        .order("updated_at", { ascending: false })
+        .limit(1)
+        .maybeSingle();
+      if (error) throw new Error(`Supabase session query failed: ${error.message}`);
+      return (data as ScopedSessionRecord | null) ?? null;
+    }
+
+    const { data, error } = await sb
+      .from("scoped_sessions")
+      .select("*")
+      .in("status", ["active", "paused"])
+      .not("main_wallet_address", "like", "scope:%")
+      .order("updated_at", { ascending: false })
+      .limit(2);
+    if (error) throw new Error(`Supabase session query failed: ${error.message}`);
+    if (!data || data.length === 0) return null;
+    if (data.length > 1) {
+      throw new Error(
+        "Multiple unscoped wallets exist on the shared endpoint. Pass walletAddress explicitly or use your private ?k= connector URL."
       );
     }
     return data[0] as ScopedSessionRecord;

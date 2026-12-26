@@ -30,7 +30,7 @@ export function registerAgentGetStatus(server: McpServer) {
       const store = getGuardrailStore();
       const session = lookupAddress
         ? await store.getSessionForMainWallet(lookupAddress)
-        : await store.getActiveDefaultSession();
+        : await store.getLatestManageableSession();
 
       if (!session) {
         return formatMcpJsonError(

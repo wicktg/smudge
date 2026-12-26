@@ -11,6 +11,7 @@ import { transferOnInkEvm, withdrawFromNado } from "./transfer";
 import {
   connectDedicatedWalletSession,
   getActiveDefaultSession,
+  getLatestManageableSession,
   getSessionForWallet,
   getSupabaseClient,
   updateSessionLimits,
@@ -286,7 +287,7 @@ export function createSmudgeMcpServer(baseUrl: string): McpServer {
       }
       const session = walletAddress
         ? await getSessionForWallet(walletAddress)
-        : await getActiveDefaultSession();
+        : await getLatestManageableSession();
 
       if (!session) {
         return formatMcpJsonError(
@@ -355,7 +356,7 @@ export function createSmudgeMcpServer(baseUrl: string): McpServer {
 
       const session = walletAddress
         ? await getSessionForWallet(walletAddress)
-        : await getActiveDefaultSession();
+        : await getLatestManageableSession();
 
       if (!session) {
         return formatMcpJsonError(
