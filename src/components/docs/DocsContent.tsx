@@ -867,6 +867,37 @@ export function DocsContent({ pageId }: { pageId: DocPageId }) {
             </li>
           </ul>
 
+          <SectionHeading id="swap-fee-burn">Swap fees &amp; 100% auto-burn</SectionHeading>
+          <p className="mb-4 font-sans text-[14.5px] leading-[1.7] text-[#C8CFE8]">
+            Every swap transaction executed to buy <span className="font-mono text-white">$SMUDGE</span>{" "}
+            applies a <span className="font-mono text-white">1%</span> base swap fee alongside a{" "}
+            <span className="font-mono text-white">0.25%</span> hook fee.{" "}
+            <strong className="font-medium text-white">
+              100% of all collected hook fees are routed directly to burn $SMUDGE
+            </strong>
+            , permanently removing tokens from circulation as trading volume scales.
+          </p>
+          <DocTable
+            headers={["Component", "Rate", "Destination / Behavior"]}
+            rows={[
+              [
+                <span key="base" className="font-medium text-white">Base Swap Fee</span>,
+                <code key="base-r" className="font-mono text-[#B3C7FF]">1.00%</code>,
+                "Standard pool fee applied on $SMUDGE swap transactions.",
+              ],
+              [
+                <span key="hook" className="font-medium text-white">Hook Fee</span>,
+                <code key="hook-r" className="font-mono text-[#B3C7FF]">0.25%</code>,
+                "Protocol hook surcharge collected on every $SMUDGE swap.",
+              ],
+              [
+                <span key="burn" className="font-medium text-white">Hook Fee Burn Allocation</span>,
+                <code key="burn-r" className="font-mono text-[#B3C7FF]">100%</code>,
+                "100% of the 0.25% hook fee automatically buys and permanently burns $SMUDGE on-chain.",
+              ],
+            ]}
+          />
+
           <SectionHeading id="agent-wallet-airdrops">Active MCP user airdrops</SectionHeading>
           <p className="mb-4 font-sans text-[14.5px] leading-[1.7] text-[#C8CFE8]">
             We may distribute occasional <span className="font-mono text-white">$SMUDGE</span>{" "}
